@@ -11,7 +11,6 @@ def test_default_values_are_used_when_nothing_is_set(monkeypatch):
     settings = Settings(_env_file=None)  # ignore your real .env file in this test
 
     assert settings.frontend_url == "http://localhost:3000"
-    assert settings.database_url is None
 
 
 def test_environment_variables_are_read(monkeypatch):
@@ -27,4 +26,11 @@ def test_supabase_url_is_required(monkeypatch):
 
     # pytest.raises passes only if the code inside it raises this error.
     with pytest.raises(ValidationError, match="supabase_url"):
+        Settings(_env_file=None)
+
+
+def test_database_url_is_required(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    with pytest.raises(ValidationError, match="database_url"):
         Settings(_env_file=None)

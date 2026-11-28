@@ -26,8 +26,9 @@ class Settings(BaseSettings):
     # Required (there is no default): the server won't start without it.
     supabase_url: str
 
-    # PostgreSQL connection. Not used yet: it will be needed from issue #4.
-    database_url: str | None = None
+    # PostgreSQL connection, e.g. "postgresql://USER:PASSWORD@HOST:5432/DATABASE".
+    # Required: the API stores its data here.
+    database_url: str
 
 
 # Create the settings once. Other files import this object:

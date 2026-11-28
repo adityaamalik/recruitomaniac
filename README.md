@@ -21,7 +21,7 @@ An AI-assisted recruitment platform: AI handles the repetitive work, and people 
 | Public pages (home, about, pricing, how it works, contact) | Built                             |
 | Sign up and log in (email and password, Google)          | Built                               |
 | API server, checking logins on private routes            | Built                               |
-| Database                                                 | Planned                             |
+| Database (companies and users tables)                    | Built                               |
 | Job postings, CV parsing and candidate profiling         | Planned                             |
 | Human review, interview scheduling and dashboard         | Planned                             |
 
@@ -30,7 +30,7 @@ An AI-assisted recruitment platform: AI handles the repetitive work, and people 
 - **Web app:** Next.js 16, React 19, TypeScript, Tailwind CSS 4
 - **API:** Python 3.13, FastAPI, uv
 - **Auth:** Supabase Auth (email and password, Google)
-- **Database (planned):** PostgreSQL
+- **Database:** PostgreSQL (hosted by Supabase), SQLAlchemy, Alembic
 
 ## Project structure
 
@@ -55,6 +55,7 @@ cd recruitomaniac
 cd recruitomaniac-api
 cp .env.example .env
 uv sync
+uv run alembic upgrade head
 uv run fastapi dev
 ```
 
@@ -67,9 +68,9 @@ npm install
 npm run dev
 ```
 
-Logins use a [Supabase](https://supabase.com) project. Before starting, fill in:
+Logins and the database use a [Supabase](https://supabase.com) project. Before starting, fill in:
 
-- `recruitomaniac-api/.env`: `SUPABASE_URL`
+- `recruitomaniac-api/.env`: `SUPABASE_URL` and `DATABASE_URL`
 - `recruitomaniac-ui/.env`: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 
 Each `.env.example` explains where to find the values.
