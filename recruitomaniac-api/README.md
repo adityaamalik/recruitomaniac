@@ -11,9 +11,10 @@ The backend for Recruitomaniac, built with [FastAPI](https://fastapi.tiangolo.co
 From inside the `recruitomaniac-api` folder:
 
 ```bash
-cp -n .env.example .env   # create your settings file (first time only), then fill it in
-uv sync                   # install the packages (first time, and after packages change)
-uv run fastapi dev        # start the server (it finds app/main.py by itself)
+cp -n .env.example .env      # create your settings file (first time only), then fill it in
+uv sync                      # install the packages (first time, and after packages change)
+uv run alembic upgrade head  # create or update the database tables
+uv run fastapi dev           # start the server (it finds app/main.py by itself)
 ```
 
 Then open:
@@ -23,7 +24,7 @@ Then open:
 
 The server restarts by itself when you save a file. Press `Ctrl + C` to stop it.
 
-`SUPABASE_URL` must be set in `.env`, or the server stops with `supabase_url Field required`.
+`SUPABASE_URL` and `DATABASE_URL` must be set in `.env`, or the server stops with `Field required`.
 
 ## Logins
 
@@ -45,6 +46,28 @@ To require a login:
 
 To try a protected route, copy a user's access token. Then click **Authorize** on the `/docs` page and paste it in.
 
+## Database
+
+The API stores its data in PostgreSQL, hosted by Supabase. It uses:
+
+- [SQLAlchemy](https://docs.sqlalchemy.org/) to read and write rows from Python
+- [Alembic](https://alembic.sqlalchemy.org/) to create and change tables, using files called migrations
+
+**Use the database in a route.** Add a `db: DbSession` parameter (from `app/database.py`). Call `db.commit()` to save your changes.
+
+**Change a table:**
+
+1. Edit the classes in `app/models.py`.
+2. Create a migration. Alembic compares the models with the database and writes the changes into a new file in `migrations/versions/`:
+   ```bash
+   uv run alembic revision --autogenerate -m "add website to companies"
+   ```
+3. Read the new file. Alembic can miss some changes, such as renamed columns.
+4. **For a new table**, add `op.execute("ALTER TABLE <name> ENABLE ROW LEVEL SECURITY")` to `upgrade()`. Without it, anyone with the web app's Supabase key could read the table. A test fails if you forget.
+5. Apply it with `uv run alembic upgrade head`.
+
+To undo the last migration: `uv run alembic downgrade -1`.
+
 ## Check your code
 
 Run these before opening a pull request. CI runs the same ones on GitHub.
@@ -55,6 +78,13 @@ uv run ruff format .     # tidy the formatting
 uv run pytest            # run the tests
 ```
 
+The database tests are skipped unless you set `TEST_DATABASE_URL` to an empty, throwaway PostgreSQL database, because they delete its tables.
+**Never** point it at your Supabase database. CI always runs them with its own database.
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres@localhost:5432/recruitomaniac_test uv run pytest
+```
+
 ## Files
 
 | File                  | What it is for                                                  |
@@ -62,6 +92,10 @@ uv run pytest            # run the tests
 | `app/main.py`         | Creates the server, allows the web app (CORS), adds the routes  |
 | `app/config.py`       | Reads settings from `.env`                                      |
 | `app/security.py`     | Checks the Supabase login token sent with each request          |
+| `app/database.py`     | Connects to PostgreSQL and gives routes a session (`DbSession`) |
+| `app/models.py`       | The database tables, as Python classes                          |
+| `migrations/`         | Alembic's setup (`env.py`) and the migrations (`versions/`)     |
+| `alembic.ini`         | Alembic's settings                                              |
 | `app/routes/`         | One file per group of routes, such as `auth.py`                 |
 | `tests/`              | Automatic tests, run with pytest                                |
 | `tests/conftest.py`   | Shared test setup, including fake Supabase keys and test tokens |
