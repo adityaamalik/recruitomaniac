@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { FormMessage, fieldClass, primaryButton } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { JobDescription } from "../../../_lib/job-description";
-import { useRequireLogin } from "../../../_lib/use-require-login";
+import { useCurrentUser } from "../../../_lib/use-current-user";
 import { JobDescriptionView } from "./job-description-view";
 
 // The API accepts briefs of this length (see JobBrief in the API).
@@ -16,7 +16,8 @@ const EXAMPLE_BRIEF =
   "Senior React developer for our payments team in Berlin. 5+ years of React and TypeScript. Small team, mostly remote.";
 
 export function NewJobForm() {
-  const isCheckingLogin = useRequireLogin();
+  // Sends visitors who aren't logged in to /login.
+  const { user, error: loginError } = useCurrentUser();
 
   const [brief, setBrief] = useState("");
   const [job, setJob] = useState<JobDescription | null>(null);
@@ -79,7 +80,15 @@ export function NewJobForm() {
     }
   }
 
-  if (isCheckingLogin) {
+  if (loginError) {
+    return (
+      <div className="mt-8">
+        <FormMessage type="error">{loginError}</FormMessage>
+      </div>
+    );
+  }
+
+  if (!user) {
     return <p className="mt-8 text-(--body)">Loading...</p>;
   }
 

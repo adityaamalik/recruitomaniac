@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { DEMO_CODE } from "../../_lib/auth";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = {
@@ -9,19 +9,23 @@ export const metadata: Metadata = {
 export default function LoginPage() {
   return (
     <>
-      <h1 className="text-3xl font-semibold tracking-tight text-(--ink)">Welcome back</h1>
-      <p className="mt-2 text-(--body)">Log in to your Recruitomaniac account.</p>
+      <h1 className="text-3xl font-semibold tracking-tight text-(--ink)">
+        Log in or sign up
+      </h1>
+      <p className="mt-2 text-(--body)">
+        Use your work email. No password needed: new accounts are created on the
+        first login.
+      </p>
+
+      <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <strong>Demo:</strong> we don&apos;t send login emails yet. Type your
+        work email, then enter the code <strong>{DEMO_CODE}</strong> to see the
+        dashboard.
+      </p>
 
       <div className="mt-8">
         <LoginForm />
       </div>
-
-      <p className="mt-8 text-center text-sm text-(--body)">
-        Don&apos;t have an account?{" "}
-        <Link href="/register" className="font-semibold text-(--accent) hover:underline">
-          Create one
-        </Link>
-      </p>
     </>
   );
 }

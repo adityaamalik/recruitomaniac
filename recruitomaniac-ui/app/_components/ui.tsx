@@ -104,7 +104,7 @@ export function CtaBanner({ title, text }: { title: string; text: string }) {
         </h2>
         <p className="mx-auto mt-5 max-w-xl text-lg text-white/70">{text}</p>
         <Link
-          href="/register"
+          href="/login"
           className="mt-10 inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-8 py-3.5 font-semibold text-(--ink) transition hover:bg-(--accent-soft) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
         >
           Get Started

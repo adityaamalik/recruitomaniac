@@ -2,54 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 import { FormMessage, primaryButton, secondaryButton } from "../_components/ui";
-import { apiFetch } from "../_lib/api";
-import { getSupabase } from "../_lib/supabase";
-
-// The user, as returned by our API's GET /auth/me.
-type User = {
-  id: string;
-  email: string | null;
-};
+import { logOut } from "../_lib/auth";
+import { useCurrentUser } from "../_lib/use-current-user";
 
 export function DashboardContent() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
-  const [error, setError] = useState("");
+  const { user, error } = useCurrentUser();
 
-  // useEffect runs after the page appears in the browser.
-  // [router] at the end lists what the effect uses. It would run again if router
-  // changed, but router stays the same, so this runs once when the page opens.
-  useEffect(() => {
-    async function loadUser() {
-      try {
-        // Ask our API who is logged in. apiFetch adds the user's token.
-        const response = await apiFetch("/auth/me");
-
-        // 401 means there is no valid login, so send the user to log in.
-        if (response.status === 401) {
-          router.replace("/login");
-          return;
-        }
-
-        if (!response.ok) {
-          setError(`The API returned an error (${response.status}).`);
-          return;
-        }
-
-        setUser(await response.json());
-      } catch {
-        // fetch fails like this when the API can't be reached at all.
-        setError("Could not reach the API. Is it running?");
-      }
-    }
-
-    loadUser();
-  }, [router]);
-
-  async function handleLogOut() {
-    await getSupabase().auth.signOut();
+  function handleLogOut() {
+    logOut();
     router.replace("/login");
   }
 
@@ -68,6 +30,21 @@ export function DashboardContent() {
         You&apos;re logged in as{" "}
         <span className="font-semibold text-(--ink)">{user.email}</span>.
       </p>
+
+      <div className="mt-6 rounded-xl bg-(--surface) px-4 py-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-(--subtle)">
+          Your company
+        </p>
+        <p className="mt-1 text-lg font-semibold text-(--ink)">
+          {user.company.name}{" "}
+          <span className="font-normal text-(--body)">({user.company.domain})</span>
+        </p>
+        <p className="mt-1 text-sm text-(--body)">
+          Everyone who logs in with an @{user.company.domain} email joins{" "}
+          {user.company.name}.
+        </p>
+      </div>
+
       <p className="mt-6 text-sm text-(--subtle)">
         Your dashboard is on its way: jobs, candidates and interviews will appear
         here.

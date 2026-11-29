@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The .env file sits in the recruitomaniac-api folder, one level above this file.
@@ -22,13 +23,17 @@ class Settings(BaseSettings):
     # Address of the web app. Only this site is allowed to call the API from a browser.
     frontend_url: str = "http://localhost:3000"
 
-    # Your Supabase project's address, e.g. "https://abcdefghijklmnop.supabase.co".
-    # Required (there is no default): the server won't start without it.
-    supabase_url: str
-
     # PostgreSQL connection, e.g. "postgresql://USER:PASSWORD@HOST:5432/DATABASE".
-    # Required: the API stores its data here.
+    # Required (there is no default): the server won't start without it.
     database_url: str
+
+    # Signs login tokens, so nobody can make or change one without it. Required.
+    # Keep it secret, and make it long (at least 32 characters) with:
+    #   python -c "import secrets; print(secrets.token_urlsafe(32))"
+    secret_key: str = Field(min_length=32)
+
+    # The login code for the demo. No email is sent yet: everyone types this code.
+    demo_login_code: str = "0000"
 
     # Gemini, for the AI features. Get a key at https://aistudio.google.com/.
     # Optional: without it the API still runs, and only the AI routes return an error.

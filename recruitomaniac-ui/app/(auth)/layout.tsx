@@ -3,7 +3,7 @@ import { Icon } from "../_components/icon";
 import { Logo } from "../_components/ui";
 import "../site.css";
 
-// Shared shell for /login and /register.
+// Shared shell for the login page.
 // The (auth) folder name is a route group, so it does not appear in the URL.
 // These pages skip the full site header and footer to keep the focus on the form.
 
