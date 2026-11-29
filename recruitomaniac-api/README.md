@@ -69,6 +69,19 @@ When the brief doesn't say something, such as the salary, Gemini estimates it an
 
 The tests never call the real Gemini: they use a fake one (see `tests/test_job_description.py`).
 
+## Jobs
+
+Generating a job description doesn't save it. These routes do:
+
+| Route                        | What it does                                                   |
+| ---------------------------- | -------------------------------------------------------------- |
+| `POST /recruiter/jobs`       | Saves `{"brief": ..., "description": ...}` as a draft          |
+| `GET /recruiter/jobs`        | Lists the company's jobs, newest first                         |
+| `GET /recruiter/jobs/{id}`   | Returns one job. Another company's job returns 404             |
+
+Jobs belong to a company, so everyone with the same email domain sees the same jobs.
+The description is stored as JSONB in the `jobs` table, in the `JobDescription` format.
+
 ## Database
 
 The API stores its data in PostgreSQL, hosted by Supabase. It uses:

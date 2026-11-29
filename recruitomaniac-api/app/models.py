@@ -6,8 +6,10 @@ file, create a migration so the real database changes too (see the README).
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -55,3 +57,34 @@ class User(Base):
 
     # Not a column: lets you read `user.company` to get the company.
     company: Mapped[Company] = relationship(back_populates="users")
+
+
+class Job(Base):
+    """A job opening: the recruiter's brief and the job description written from it."""
+
+    __tablename__ = "jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Jobs belong to a company: everyone in the company can see them.
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("companies.id"), index=True
+    )
+    # Who saved it.
+    created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # What the recruiter wrote, so they can see what the description was made from.
+    brief: Mapped[str]
+    # The job description, in the format of `JobDescription` (app/ai/job_description.py).
+    # JSONB stores JSON in one column, so new fields don't need a new migration.
+    description: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # "draft" for now. "ready" comes when recruiters can review and edit jobs (#17).
+    status: Mapped[str] = mapped_column(server_default="draft")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # `onupdate` sets it to the current time whenever the row changes.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    # Not a column: lets you read `job.created_by` to get the user who saved it.
+    created_by: Mapped[User] = relationship()
