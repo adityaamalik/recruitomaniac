@@ -26,6 +26,10 @@ if os.environ.get("CI") and not TEST_DATABASE_URL:
 # Without a test database, use an address that nothing connects to.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "postgresql://unused@localhost/unused"
 
+# Tests never call the real Gemini (and never spend your quota): they use a fake one.
+# An empty key also makes sure your real key in .env is never used.
+os.environ["GEMINI_API_KEY"] = ""
+
 # This import must come after setting the variables above.
 from app import security
 
