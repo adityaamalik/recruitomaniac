@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Icon } from "../../../_components/icon";
-import { secondaryButton } from "../../../_components/ui";
+import { Icon } from "../../_components/icon";
+import { secondaryButton } from "../../_components/ui";
 import {
   capitalize,
   formatSalary,
@@ -10,7 +10,7 @@ import {
   toPlainText,
   type EstimatedField,
   type JobDescription,
-} from "../../../_lib/job-description";
+} from "../../_lib/job-description";
 
 /** Shows a generated job description, with a button to copy it. */
 export function JobDescriptionView({ job }: { job: JobDescription }) {

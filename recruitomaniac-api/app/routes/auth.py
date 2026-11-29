@@ -1,19 +1,12 @@
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.accounts import clean_work_email, find_or_create_user
+from app.accounts import LoggedInUser, clean_work_email, find_or_create_user
 from app.config import settings
 from app.database import DbSession
-from app.models import User
-from app.security import (
-    CurrentUser,
-    create_login_token,
-    get_current_user,
-    unauthorized,
-)
+from app.security import create_login_token
 
 # A router is a group of related routes.
 # `prefix` is added to the start of every path here, so "/me" becomes "/auth/me".
@@ -84,15 +77,8 @@ def log_in(body: LoginRequest, db: DbSession) -> LoginResponse:
 
 
 # GET /auth/me returns the logged-in user and their company.
-# `Depends(get_current_user)` runs the login check first. If it fails, this
-# function never runs and the caller gets a 401 error instead.
+# `LoggedInUser` runs the login check first. If it fails, this function never
+# runs and the caller gets a 401 error instead.
 @router.get("/me")
-def read_current_user(
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    db: DbSession,
-) -> UserOut:
-    user = db.get(User, current_user.id)
-    if user is None:
-        # The token is real, but the user was deleted from the database.
-        raise unauthorized("Your account no longer exists. Please log in again.")
+def read_current_user(user: LoggedInUser) -> UserOut:
     return UserOut.model_validate(user)

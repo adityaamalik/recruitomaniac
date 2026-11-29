@@ -30,6 +30,31 @@ export type JobDescription = {
   estimated_fields: EstimatedField[];
 };
 
+// A saved job, as returned by GET /recruiter/jobs (the list).
+// It mirrors `JobSummary` in recruitomaniac-api/app/routes/recruiter.py.
+export type JobSummary = {
+  id: string;
+  title: string;
+  status: "draft";
+  created_by: string; // email of the person who saved it
+  created_at: string; // date and time, e.g. "2026-11-29T15:20:24.428286Z"
+};
+
+// One saved job, as returned by GET /recruiter/jobs/{id} (`JobOut` in the API).
+export type Job = JobSummary & {
+  brief: string;
+  description: JobDescription;
+};
+
+/** "2026-11-29T15:20:24Z" → "29 Nov 2026" */
+export function formatDate(dateTime: string) {
+  return new Date(dateTime).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 /** "full-time" → "Full-time" */
 export function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);

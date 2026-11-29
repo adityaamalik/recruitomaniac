@@ -18,7 +18,7 @@ export default function NewJobPage() {
       <h1 className="mt-4 text-3xl font-semibold tracking-tight">New job</h1>
       <p className="mt-2 text-(--body)">
         Describe the role in a few sentences. The AI writes a full job
-        description that you can check and copy.
+        description that you can check, save and copy.
       </p>
 
       <NewJobForm />

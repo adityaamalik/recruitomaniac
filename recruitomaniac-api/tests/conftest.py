@@ -57,7 +57,7 @@ def empty_tables(migrated_database):
     """For tests that save rows through the API: delete all rows afterwards."""
     yield
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE users, companies"))
+        connection.execute(text("TRUNCATE jobs, users, companies"))
 
 
 @pytest.fixture
