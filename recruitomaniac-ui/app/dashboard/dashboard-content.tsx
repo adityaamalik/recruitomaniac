@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { FormMessage, secondaryButton } from "../_components/ui";
+import { FormMessage, primaryButton, secondaryButton } from "../_components/ui";
 import { apiFetch } from "../_lib/api";
 import { getSupabase } from "../_lib/supabase";
 
@@ -72,13 +73,18 @@ export function DashboardContent() {
         here.
       </p>
 
-      <button
-        type="button"
-        onClick={handleLogOut}
-        className={`${secondaryButton} mt-8 px-6 py-2.5`}
-      >
-        Log out
-      </button>
+      <div className="mt-8 flex flex-wrap gap-3">
+        <Link href="/dashboard/jobs/new" className={`${primaryButton} px-6 py-2.5`}>
+          Write a job description
+        </Link>
+        <button
+          type="button"
+          onClick={handleLogOut}
+          className={`${secondaryButton} px-6 py-2.5`}
+        >
+          Log out
+        </button>
+      </div>
     </section>
   );
 }

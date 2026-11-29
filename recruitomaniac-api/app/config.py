@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # Optional: without it the API still runs, and only the AI routes return an error.
     gemini_api_key: str | None = None
     # Which Gemini model to use. Change it here when Google releases newer ones.
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 # Create the settings once. Other files import this object:
