@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # Required: the API stores its data here.
     database_url: str
 
+    # Gemini, for the AI features. Get a key at https://aistudio.google.com/.
+    # Optional: without it the API still runs, and only the AI routes return an error.
+    gemini_api_key: str | None = None
+    # Which Gemini model to use. Change it here when Google releases newer ones.
+    gemini_model: str = "gemini-3.8-flash"
+
 
 # Create the settings once. Other files import this object:
 #   from app.config import settings

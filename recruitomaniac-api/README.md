@@ -46,6 +46,23 @@ To require a login:
 
 To try a protected route, copy a user's access token. Then click **Authorize** on the `/docs` page and paste it in.
 
+## AI (Gemini)
+
+The AI features use Google's [Gemini API](https://aistudio.google.com/) through the `google-genai` package.
+Put your key in `.env` as `GEMINI_API_KEY`. Only the API ever sees it, never the web app.
+
+`POST /recruiter/job-descriptions/generate` turns a short brief into a full job description:
+
+```json
+{ "brief": "Senior React developer in Berlin, 5+ years, small fintech team" }
+```
+
+The answer always has the same fields, defined by `JobDescription` in [`app/ai/job_description.py`](app/ai/job_description.py).
+Gemini is given that class as its response schema, so it always replies in that shape.
+When the brief doesn't say something, such as the salary, Gemini estimates it and lists it in `estimated_fields`, so the recruiter knows what to check.
+
+The tests never call the real Gemini: they use a fake one (see `tests/test_job_description.py`).
+
 ## Database
 
 The API stores its data in PostgreSQL, hosted by Supabase. It uses:
@@ -94,6 +111,7 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/recruitomaniac_test uv ru
 | `app/security.py`     | Checks the Supabase login token sent with each request          |
 | `app/database.py`     | Connects to PostgreSQL and gives routes a session (`DbSession`) |
 | `app/models.py`       | The database tables, as Python classes                          |
+| `app/ai/`             | The AI features, such as writing job descriptions with Gemini   |
 | `migrations/`         | Alembic's setup (`env.py`) and the migrations (`versions/`)     |
 | `alembic.ini`         | Alembic's settings                                              |
 | `app/routes/`         | One file per group of routes, such as `auth.py`                 |
