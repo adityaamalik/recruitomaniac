@@ -23,6 +23,9 @@ class Company(Base):
     # A random ID, made by Python when the company is created.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str]
+    # The part after "@" in its users' emails, e.g. "acme.de". `unique=True` means
+    # two companies can never have the same domain.
+    domain: Mapped[str] = mapped_column(unique=True)
     # Filled in by the database with the current date and time.
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -37,14 +40,13 @@ class User(Base):
 
     __tablename__ = "users"
 
-    # The same ID as the user's Supabase login: the "sub" in their token,
-    # which our API reads as `CurrentUser.id`.
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    # `| None` means the column may be empty (NULL).
-    email: Mapped[str | None]
-    # Empty until the user creates or joins a company.
+    # A random ID. It's the "sub" in the user's login token (`CurrentUser.id`).
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # The work email they log in with, in lowercase. Each email has one account.
+    email: Mapped[str] = mapped_column(unique=True)
+    # Every user belongs to the company of their email's domain.
     # `index=True` makes finding a company's users fast.
-    company_id: Mapped[uuid.UUID | None] = mapped_column(
+    company_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("companies.id"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -52,4 +54,4 @@ class User(Base):
     )
 
     # Not a column: lets you read `user.company` to get the company.
-    company: Mapped[Company | None] = relationship(back_populates="users")
+    company: Mapped[Company] = relationship(back_populates="users")

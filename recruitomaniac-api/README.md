@@ -24,18 +24,24 @@ Then open:
 
 The server restarts by itself when you save a file. Press `Ctrl + C` to stop it.
 
-`SUPABASE_URL` and `DATABASE_URL` must be set in `.env`, or the server stops with `Field required`.
+`DATABASE_URL` and `SECRET_KEY` must be set in `.env`, or the server stops with `Field required`.
 
 ## Logins
 
-Users sign up and log in through [Supabase Auth](https://supabase.com/docs/guides/auth) in the web app.
-The web app then sends the user's access token with each request:
+Recruiters log in with their **work email** and a code, without passwords. Their company comes from the email's domain: the first person from `acme.de` creates the company "Acme", and everyone after them with an `@acme.de` email joins it.
+
+1. `POST /auth/send-code` with `{"email": "jane@acme.de"}` checks that it's a work email. Personal addresses, such as Gmail, are refused (see `PERSONAL_EMAIL_DOMAINS` in [`app/accounts.py`](app/accounts.py)).
+2. `POST /auth/login` with `{"email": "jane@acme.de", "code": "0000"}` creates the user and company the first time, and returns a login token.
+
+**Demo:** no email is sent yet. The code is always `DEMO_LOGIN_CODE` (default `0000`).
+
+The token lasts 30 days. The web app sends it with each request:
 
 ```
-Authorization: Bearer <access token>
+Authorization: Bearer <token>
 ```
 
-[`app/security.py`](app/security.py) checks the token with Supabase's public keys.
+[`app/security.py`](app/security.py) makes the tokens and checks them, using `SECRET_KEY`.
 To require a login:
 
 - **For one route**, add a `user` parameter:
@@ -44,7 +50,7 @@ To require a login:
   ```
 - **For every route in a file**, add `dependencies=[Depends(get_current_user)]` to its `APIRouter(...)`.
 
-To try a protected route, copy a user's access token. Then click **Authorize** on the `/docs` page and paste it in.
+To try a protected route on the `/docs` page, call `POST /auth/login` and copy the `token` from the answer. Then click **Authorize** and paste it in.
 
 ## AI (Gemini)
 
@@ -80,7 +86,7 @@ The API stores its data in PostgreSQL, hosted by Supabase. It uses:
    uv run alembic revision --autogenerate -m "add website to companies"
    ```
 3. Read the new file. Alembic can miss some changes, such as renamed columns.
-4. **For a new table**, add `op.execute("ALTER TABLE <name> ENABLE ROW LEVEL SECURITY")` to `upgrade()`. Without it, anyone with the web app's Supabase key could read the table. A test fails if you forget.
+4. **For a new table**, add `op.execute("ALTER TABLE <name> ENABLE ROW LEVEL SECURITY")` to `upgrade()`. Without it, anyone with your Supabase project's public key could read the table through Supabase's Data API. A test fails if you forget.
 5. Apply it with `uv run alembic upgrade head`.
 
 To undo the last migration: `uv run alembic downgrade -1`.
@@ -108,7 +114,8 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/recruitomaniac_test uv ru
 | --------------------- | --------------------------------------------------------------- |
 | `app/main.py`         | Creates the server, allows the web app (CORS), adds the routes  |
 | `app/config.py`       | Reads settings from `.env`                                      |
-| `app/security.py`     | Checks the Supabase login token sent with each request          |
+| `app/security.py`     | Makes login tokens and checks the one sent with each request    |
+| `app/accounts.py`     | Work emails only, and finding or creating users and companies   |
 | `app/database.py`     | Connects to PostgreSQL and gives routes a session (`DbSession`) |
 | `app/models.py`       | The database tables, as Python classes                          |
 | `app/ai/`             | The AI features, such as writing job descriptions with Gemini   |
@@ -116,7 +123,7 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/recruitomaniac_test uv ru
 | `alembic.ini`         | Alembic's settings                                              |
 | `app/routes/`         | One file per group of routes, such as `auth.py`                 |
 | `tests/`              | Automatic tests, run with pytest                                |
-| `tests/conftest.py`   | Shared test setup, including fake Supabase keys and test tokens |
+| `tests/conftest.py`   | Shared test setup, such as the test database and test tokens    |
 | `.env.example`        | The settings the API needs. Copy it to `.env`                   |
 | `pyproject.toml`      | Project details and the packages it needs                       |
 | `uv.lock`             | Exact package versions. uv updates it, so don't edit it         |

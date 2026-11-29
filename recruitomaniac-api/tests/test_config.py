@@ -21,11 +21,18 @@ def test_environment_variables_are_read(monkeypatch):
     assert settings.frontend_url == "https://recruitomaniac.example"
 
 
-def test_supabase_url_is_required(monkeypatch):
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
+def test_secret_key_is_required(monkeypatch):
+    monkeypatch.delenv("SECRET_KEY", raising=False)
 
     # pytest.raises passes only if the code inside it raises this error.
-    with pytest.raises(ValidationError, match="supabase_url"):
+    with pytest.raises(ValidationError, match="secret_key"):
+        Settings(_env_file=None)
+
+
+def test_secret_key_must_be_long(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "too-short")
+
+    with pytest.raises(ValidationError, match="at least 32 characters"):
         Settings(_env_file=None)
 
 

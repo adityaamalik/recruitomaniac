@@ -19,7 +19,7 @@ An AI-assisted recruitment platform: AI handles the repetitive work, and people 
 | Feature                                                  | Status                              |
 | -------------------------------------------------------- | ----------------------------------- |
 | Public pages (home, about, pricing, how it works, contact) | Built                             |
-| Sign up and log in (email and password, Google)          | Built                               |
+| Log in with a work email; company from the email domain | Built (demo code `0000`, no email yet) |
 | API server, checking logins on private routes            | Built                               |
 | Database (companies and users tables)                    | Built                               |
 | Job postings, CV parsing and candidate profiling         | Planned                             |
@@ -29,7 +29,7 @@ An AI-assisted recruitment platform: AI handles the repetitive work, and people 
 
 - **Web app:** Next.js 16, React 19, TypeScript, Tailwind CSS 4
 - **API:** Python 3.13, FastAPI, uv
-- **Auth:** Supabase Auth (email and password, Google)
+- **Auth:** work email and a login code (a demo code for now), with our own login tokens
 - **Database:** PostgreSQL (hosted by Supabase), SQLAlchemy, Alembic
 
 ## Project structure
@@ -68,10 +68,9 @@ npm install
 npm run dev
 ```
 
-Logins and the database use a [Supabase](https://supabase.com) project. Before starting, fill in:
+The database is a [Supabase](https://supabase.com) project. Before starting, fill in `DATABASE_URL` and `SECRET_KEY` in `recruitomaniac-api/.env`.
 
-- `recruitomaniac-api/.env`: `SUPABASE_URL` and `DATABASE_URL`
-- `recruitomaniac-ui/.env`: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+To log in, use any work email (not Gmail, Outlook and so on) and the demo code `0000`.
 
 Each `.env.example` explains where to find the values.
 

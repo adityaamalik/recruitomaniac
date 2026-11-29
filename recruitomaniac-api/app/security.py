@@ -1,36 +1,31 @@
-"""Checks who is calling the API.
+"""Login tokens: made when someone logs in, and checked on every request.
 
-Users log in through Supabase in the web app. Supabase then gives the browser an
-"access token" (a JWT), and the web app sends it with every request in this header:
+After logging in (see app/routes/auth.py), the web app gets a token and sends it
+with every request in this header:
 
-    Authorization: Bearer <access token>
+    Authorization: Bearer <token>
 
-This file checks that token. The API never sees anyone's password.
+The token is a JWT: a short piece of text that says who the user is and when the
+login expires. It is signed with SECRET_KEY, so nobody can make or change one
+without that key.
 """
 
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.config import settings
 
-# Supabase Auth's address, e.g. "https://abcdefghijklmnop.supabase.co/auth/v1".
-# Tokens from our project say this in their "iss" (issuer) field.
-SUPABASE_AUTH_URL = settings.supabase_url.rstrip("/") + "/auth/v1"
+# How long a login lasts. After that, the user enters a code again.
+LOGIN_DURATION = timedelta(days=30)
 
-# Supabase signs every token with a private key that only Supabase has, and
-# publishes the matching public keys at this address (a "JWKS"). With a public key
-# we can check that a token really came from Supabase and hasn't been changed.
-# The keys are downloaded the first time they're needed and reused for
-# 5 minutes (lifespan=300), so most requests don't need to contact Supabase.
-jwks_client = jwt.PyJWKClient(
-    f"{SUPABASE_AUTH_URL}/.well-known/jwks.json",
-    lifespan=300,
-    timeout=5,  # seconds to wait for Supabase before giving up
-)
+# HS256 signs and checks tokens with the same secret key.
+ALGORITHM = "HS256"
 
 # Reads the "Authorization: Bearer ..." header. It also adds an "Authorize"
 # button to the /docs page, where you can paste a token to try protected routes.
@@ -41,26 +36,18 @@ bearer_scheme = HTTPBearer(auto_error=False)
 class CurrentUser(BaseModel):
     """The logged-in user, taken from their token."""
 
-    id: str  # Supabase's user ID (the token's "sub" field)
-    email: str | None = None
+    id: uuid.UUID  # the user's ID in our `users` table (the token's "sub" field)
 
 
-def verify_token(token: str) -> dict:
-    """Check a Supabase access token and return the data inside it (its "claims").
-
-    Raises a `jwt.PyJWTError` if the token is fake, changed, expired or not for us.
-    """
-    # Each token says which key signed it (its "kid"). Find that public key.
-    signing_key = jwks_client.get_signing_key_from_jwt(token)
-
-    return jwt.decode(
-        token,
-        signing_key,
-        algorithms=["ES256", "RS256"],  # the signing methods Supabase uses
-        audience="authenticated",  # tokens for logged-in users
-        issuer=SUPABASE_AUTH_URL,  # issued by our Supabase project, not someone else's
-        options={"require": ["exp", "sub"]},  # must have an expiry time and a user ID
-    )
+def create_login_token(user_id: uuid.UUID) -> str:
+    """Make a token that keeps the user logged in for LOGIN_DURATION."""
+    now = datetime.now(UTC)
+    claims = {
+        "sub": str(user_id),  # "subject": who the token is for
+        "iat": now,  # "issued at"
+        "exp": now + LOGIN_DURATION,  # "expires": checked by jwt.decode below
+    }
+    return jwt.encode(claims, settings.secret_key, algorithm=ALGORITHM)
 
 
 def unauthorized(message: str) -> HTTPException:
@@ -86,14 +73,13 @@ def get_current_user(
         raise unauthorized("You need to log in.")
 
     try:
-        claims = verify_token(credentials.credentials)
-    except jwt.PyJWKClientConnectionError:
-        # Supabase could not be reached, so we can't tell if the token is real.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Could not reach Supabase to check your login. Please try again.",
+        # Fails if the token is fake, changed, expired, or missing "exp" or "sub".
+        claims = jwt.decode(
+            credentials.credentials,
+            settings.secret_key,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]},
         )
-    except jwt.PyJWTError:
+        return CurrentUser(id=claims["sub"])
+    except (jwt.PyJWTError, ValidationError):  # ValidationError: "sub" isn't an ID
         raise unauthorized("Your login is invalid or has expired. Please log in again.")
-
-    return CurrentUser(id=claims["sub"], email=claims.get("email"))

@@ -104,7 +104,7 @@ export default function PricingPage() {
                 </Link>
               ) : (
                 <Link
-                  href="/register"
+                  href="/login"
                   className={`${plan.featured ? primaryButton : secondaryButton} w-full py-3`}
                 >
                   Get Started

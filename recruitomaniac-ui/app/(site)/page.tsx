@@ -264,7 +264,7 @@ export default function Home() {
 
         <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
           <Link
-            href="/register"
+            href="/login"
             className={`${primaryButton} w-full px-8 py-3.5 sm:w-auto`}
           >
             Get Started
