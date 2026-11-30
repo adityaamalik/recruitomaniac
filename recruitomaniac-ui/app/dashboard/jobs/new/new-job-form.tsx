@@ -1,9 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { FormMessage, fieldClass, primaryButton } from "../../../_components/ui";
+import {
+  FormMessage,
+  LoginExpiredMessage,
+  fieldClass,
+  primaryButton,
+} from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { JobDescription } from "../../../_lib/job-description";
 import { useCurrentUser } from "../../../_lib/use-current-user";
@@ -15,17 +19,6 @@ const MAX_LENGTH = 4000;
 
 const EXAMPLE_BRIEF =
   "Senior React developer for our payments team in Berlin. 5+ years of React and TypeScript. Small team, mostly remote.";
-
-// Shown when the API says the login has expired (401).
-const loginExpired = (
-  <>
-    Your login has expired.{" "}
-    <Link href="/login" className="font-semibold underline">
-      Log in again
-    </Link>
-    .
-  </>
-);
 
 export function NewJobForm() {
   const router = useRouter();
@@ -70,7 +63,7 @@ export function NewJobForm() {
         setJobBrief(brief);
         setSaveError(null);
       } else if (response.status === 401) {
-        setError(loginExpired);
+        setError(<LoginExpiredMessage />);
       } else if (response.status === 422) {
         setError(
           `Write between ${MIN_LENGTH} and ${MAX_LENGTH.toLocaleString("en")} characters.`,
@@ -112,7 +105,7 @@ export function NewJobForm() {
 
       setSaveError(
         response.status === 401
-          ? loginExpired
+          ? <LoginExpiredMessage />
           : `Couldn't save the job (error ${response.status}). Please try again.`,
       );
     } catch {

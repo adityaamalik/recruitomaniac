@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.accounts import LoggedInUser
 from app.ai.job_description import (
+    EstimatedField,
     JobBrief,
     JobDescription,
     generate_job_description,
@@ -35,6 +36,10 @@ router = APIRouter(
 # ---------------------------------------------------------------------------
 
 
+# A job starts as a "draft". The recruiter marks it "ready" after checking it.
+JobStatus = Literal["draft", "ready"]
+
+
 class JobCreate(JobBrief):
     """What the web app sends to save a job: the brief, plus the description.
 
@@ -49,7 +54,7 @@ class JobSummary(BaseModel):
 
     id: uuid.UUID
     title: str
-    status: str
+    status: JobStatus
     created_by: str  # the email of the person who saved it
     created_at: datetime
 
@@ -59,6 +64,20 @@ class JobOut(JobSummary):
 
     brief: str
     description: JobDescription
+    # When it last changed. The web app sends it back when saving an edit, so we
+    # can tell if someone else saved in between (see `update_job`).
+    updated_at: datetime
+
+
+class JobUpdate(BaseModel):
+    """What the web app sends to save an edited job description."""
+
+    description: JobDescription
+    updated_at: datetime  # the `updated_at` the recruiter started editing from
+
+
+class StatusUpdate(BaseModel):
+    status: JobStatus
 
 
 def job_out(job: Job) -> JobOut:
@@ -71,7 +90,42 @@ def job_out(job: Job) -> JobOut:
         created_at=job.created_at,
         brief=job.brief,
         description=JobDescription.model_validate(job.description),
+        updated_at=job.updated_at,
     )
+
+
+def find_company_job(
+    db: DbSession, job_id: uuid.UUID, company_id: uuid.UUID, lock: bool = False
+) -> Job:
+    """Return the job if it belongs to the company. Otherwise stop with a 404.
+
+    Another company's job gets the same answer as a job that doesn't exist,
+    so nobody can find out which IDs belong to other companies.
+
+    lock=True locks the job's row until the request saves (commits). Another
+    request that wants to change the same job waits until then.
+    """
+    query = select(Job).where(Job.id == job_id, Job.company_id == company_id)
+    if lock:
+        query = query.with_for_update()
+
+    job = db.scalars(query).one_or_none()
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    return job
+
+
+def keep_estimates(old: JobDescription, new: JobDescription) -> list[EstimatedField]:
+    """Which details are still AI estimates after an edit.
+
+    A detail stays marked only if it was an estimate before, the recruiter
+    didn't change it, and didn't remove the mark (by confirming it's right).
+    """
+    return [
+        field
+        for field in new.estimated_fields
+        if field in old.estimated_fields and getattr(new, field) == getattr(old, field)
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -123,13 +177,39 @@ def list_jobs(user: LoggedInUser, db: DbSession) -> list[JobSummary]:
 # FastAPI reads `job_id` from the address, and returns 422 if it isn't an ID.
 @router.get("/jobs/{job_id}")
 def get_job(job_id: uuid.UUID, user: LoggedInUser, db: DbSession) -> JobOut:
-    job = db.scalars(
-        select(Job).where(Job.id == job_id, Job.company_id == user.company_id)
-    ).one_or_none()
+    return job_out(find_company_job(db, job_id, user.company_id))
 
-    # Another company's job gets the same answer as a job that doesn't exist,
-    # so nobody can find out which IDs belong to other companies.
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Job not found.")
 
+# PATCH /recruiter/jobs/{job_id} saves the recruiter's edits to the description.
+@router.patch("/jobs/{job_id}")
+def update_job(
+    job_id: uuid.UUID, body: JobUpdate, user: LoggedInUser, db: DbSession
+) -> JobOut:
+    job = find_company_job(db, job_id, user.company_id, lock=True)
+
+    # Colleagues share jobs, so two people could edit the same one. If it changed
+    # after this recruiter opened it, saving would silently undo the other edit.
+    if job.updated_at != body.updated_at:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="Someone else changed this job while you were editing it.",
+        )
+
+    old = JobDescription.model_validate(job.description)
+    new = body.description
+    new.estimated_fields = keep_estimates(old, new)
+
+    job.description = new.model_dump(mode="json")
+    db.commit()  # `updated_at` changes by itself (see `onupdate` in app/models.py)
+    return job_out(job)
+
+
+# PATCH /recruiter/jobs/{job_id}/status marks a job "ready", or back to "draft".
+@router.patch("/jobs/{job_id}/status")
+def update_job_status(
+    job_id: uuid.UUID, body: StatusUpdate, user: LoggedInUser, db: DbSession
+) -> JobOut:
+    job = find_company_job(db, job_id, user.company_id)
+    job.status = body.status
+    db.commit()
     return job_out(job)

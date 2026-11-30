@@ -32,10 +32,13 @@ export type JobDescription = {
 
 // A saved job, as returned by GET /recruiter/jobs (the list).
 // It mirrors `JobSummary` in recruitomaniac-api/app/routes/recruiter.py.
+// A job starts as a "draft". The recruiter marks it "ready" after checking it.
+export type JobStatus = "draft" | "ready";
+
 export type JobSummary = {
   id: string;
   title: string;
-  status: "draft";
+  status: JobStatus;
   created_by: string; // email of the person who saved it
   created_at: string; // date and time, e.g. "2026-11-29T15:20:24.428286Z"
 };
@@ -44,6 +47,7 @@ export type JobSummary = {
 export type Job = JobSummary & {
   brief: string;
   description: JobDescription;
+  updated_at: string; // sent back when saving an edit (see PATCH /recruiter/jobs/{id})
 };
 
 /** "2026-11-29T15:20:24Z" → "29 Nov 2026" */
@@ -115,4 +119,41 @@ export function toPlainText(job: JobDescription, { includeSalary = true } = {}) 
 
   // A blank line between the parts.
   return parts.join("\n\n");
+}
+
+/** Makes text safe to put inside HTML: "<b>" is shown as text, not made bold. */
+function escapeHtml(text: string) {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/**
+ * The job description as HTML, with real headings and bullet points.
+ * Pasted into a job portal's editor (such as LinkedIn's), the formatting survives.
+ */
+export function toHtml(job: JobDescription, { includeSalary = true } = {}) {
+  const details = [
+    job.location,
+    capitalize(job.work_mode),
+    capitalize(job.employment_type),
+  ].join(" · ");
+
+  const parts = [`<h2>${escapeHtml(job.title)}</h2>`, `<p>${escapeHtml(details)}</p>`];
+  if (includeSalary) {
+    parts.push(`<p><strong>Salary:</strong> ${escapeHtml(formatSalary(job.salary))}</p>`);
+  }
+  parts.push(`<h3>About the role</h3>`, `<p>${escapeHtml(job.summary)}</p>`);
+
+  for (const section of listSections) {
+    const items = job[section.key];
+    if (items.length > 0) {
+      const listItems = items.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+      parts.push(`<h3>${section.heading}</h3>`, `<ul>${listItems}</ul>`);
+    }
+  }
+
+  return parts.join("\n");
 }

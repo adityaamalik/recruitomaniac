@@ -27,6 +27,19 @@ export function FormMessage({
   );
 }
 
+/** Shown when the API says the login has expired (401). */
+export function LoginExpiredMessage() {
+  return (
+    <>
+      Your login has expired.{" "}
+      <Link href="/login" className="font-semibold underline">
+        Log in again
+      </Link>
+      .
+    </>
+  );
+}
+
 /** Style for text inputs, selects and textareas. */
 export const fieldClass =
   "mt-2 w-full rounded-xl border border-(--line) bg-white px-4 py-3 text-(--ink) outline-none transition placeholder:text-(--subtle) focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10";
