@@ -7,23 +7,37 @@ import {
   capitalize,
   formatSalary,
   listSections,
+  toHtml,
   toPlainText,
   type EstimatedField,
   type JobDescription,
 } from "../../_lib/job-description";
 
-/** Shows a generated job description, with a button to copy it. */
+type CopyStatus = "idle" | "copied" | "copied-formatted" | "failed";
+
+/** Shows a job description, with buttons to copy it. */
 export function JobDescriptionView({ job }: { job: JobDescription }) {
   const [includeSalary, setIncludeSalary] = useState(true);
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">(
-    "idle",
-  );
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
 
-  async function handleCopy() {
+  // The browser's clipboard. It only works on https or localhost.
+  async function copy(formatted: boolean) {
+    const plainText = toPlainText(job, { includeSalary });
     try {
-      // The browser's clipboard. It only works on https or localhost.
-      await navigator.clipboard.writeText(toPlainText(job, { includeSalary }));
-      setCopyStatus("copied");
+      if (formatted) {
+        // A ClipboardItem holds several versions of the same content. Editors that
+        // understand HTML paste the formatted one; plain text boxes paste the other.
+        const html = toHtml(job, { includeSalary });
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([plainText], { type: "text/plain" }),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(plainText);
+      }
+      setCopyStatus(formatted ? "copied-formatted" : "copied");
       // Change the button back after 2 seconds.
       setTimeout(() => setCopyStatus("idle"), 2000);
     } catch {
@@ -60,14 +74,16 @@ export function JobDescriptionView({ job }: { job: JobDescription }) {
             />
             Include salary
           </label>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className={`${secondaryButton} px-5 py-2.5 text-sm`}
-          >
-            <Icon name={copyStatus === "copied" ? "check" : "copy"} className="size-4" />
-            {copyStatus === "copied" ? "Copied" : "Copy"}
-          </button>
+          <CopyButton
+            label="Copy"
+            isCopied={copyStatus === "copied"}
+            onClick={() => copy(false)}
+          />
+          <CopyButton
+            label="Copy formatted"
+            isCopied={copyStatus === "copied-formatted"}
+            onClick={() => copy(true)}
+          />
         </div>
       </div>
 
@@ -117,6 +133,27 @@ export function JobDescriptionView({ job }: { job: JobDescription }) {
   );
 }
 
+function CopyButton({
+  label,
+  isCopied,
+  onClick,
+}: {
+  label: string;
+  isCopied: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`${secondaryButton} px-5 py-2.5 text-sm`}
+    >
+      <Icon name={isCopied ? "check" : "copy"} className="size-4" />
+      {isCopied ? "Copied" : label}
+    </button>
+  );
+}
+
 function Section({
   heading,
   children,
@@ -132,7 +169,7 @@ function Section({
   );
 }
 
-function EstimateBadge() {
+export function EstimateBadge() {
   return (
     <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[0.7rem] font-semibold normal-case tracking-normal text-amber-900">
       AI estimate

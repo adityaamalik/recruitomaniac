@@ -2,18 +2,27 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { FormMessage } from "../../../_components/ui";
+import {
+  FormMessage,
+  LoginExpiredMessage,
+  primaryButton,
+  secondaryButton,
+} from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
-import { formatDate, type Job } from "../../../_lib/job-description";
+import { formatDate, type Job, type JobStatus } from "../../../_lib/job-description";
 import { JobDescriptionView } from "../job-description-view";
 import { StatusBadge } from "../status-badge";
+import { JobEditForm } from "./job-edit-form";
 
-/** Loads one saved job from the API and shows it, with the Copy button. */
+/** Loads one saved job and shows it. The recruiter can edit it and mark it ready. */
 export function JobDetails({ id }: { id: string }) {
   const router = useRouter();
   // null while loading.
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
+  const [isEditing, setIsEditing] = useState(false);
+  const [isChangingStatus, setIsChangingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<React.ReactNode>(null);
 
   useEffect(() => {
     async function loadJob() {
@@ -44,6 +53,30 @@ export function JobDetails({ id }: { id: string }) {
     loadJob();
   }, [id, router]);
 
+  async function changeStatus(status: JobStatus) {
+    setIsChangingStatus(true);
+    setStatusError(null);
+
+    try {
+      const response = await apiFetch(`/recruiter/jobs/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+
+      if (response.ok) {
+        setJob(await response.json());
+      } else if (response.status === 401) {
+        setStatusError(<LoginExpiredMessage />);
+      } else {
+        setStatusError(`Couldn't change the status (error ${response.status}).`);
+      }
+    } catch {
+      setStatusError("Could not reach the API. Is it running?");
+    }
+    setIsChangingStatus(false);
+  }
+
   if (error) {
     return (
       <div className="mt-8">
@@ -58,15 +91,65 @@ export function JobDetails({ id }: { id: string }) {
 
   return (
     <>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <StatusBadge status={job.status} />
-        <p className="text-sm text-(--subtle)">
-          Saved by {job.created_by} on {formatDate(job.created_at)}
-        </p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusBadge status={job.status} />
+          <p className="text-sm text-(--subtle)">
+            Saved by {job.created_by} on {formatDate(job.created_at)}
+          </p>
+        </div>
+
+        {!isEditing && (
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className={`${secondaryButton} px-5 py-2.5 text-sm`}
+            >
+              Edit
+            </button>
+            {job.status === "draft" ? (
+              <button
+                type="button"
+                onClick={() => changeStatus("ready")}
+                disabled={isChangingStatus}
+                className={`${primaryButton} px-5 py-2.5 text-sm`}
+              >
+                Mark as ready
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => changeStatus("draft")}
+                disabled={isChangingStatus}
+                className={`${secondaryButton} px-5 py-2.5 text-sm`}
+              >
+                Back to draft
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
+      {statusError && (
+        <div className="mt-4">
+          <FormMessage type="error">{statusError}</FormMessage>
+        </div>
+      )}
+
       <div className="mt-6">
-        <JobDescriptionView job={job.description} />
+        {isEditing ? (
+          <JobEditForm
+            job={job}
+            onSaved={(savedJob) => {
+              setJob(savedJob);
+              setIsEditing(false);
+            }}
+            onCancel={() => setIsEditing(false)}
+          />
+        ) : (
+          <JobDescriptionView job={job.description} />
+        )}
       </div>
 
       {/* <details> can be opened and closed without any JavaScript. */}

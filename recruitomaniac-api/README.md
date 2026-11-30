@@ -78,9 +78,14 @@ Generating a job description doesn't save it. These routes do:
 | `POST /recruiter/jobs`       | Saves `{"brief": ..., "description": ...}` as a draft          |
 | `GET /recruiter/jobs`        | Lists the company's jobs, newest first                         |
 | `GET /recruiter/jobs/{id}`   | Returns one job. Another company's job returns 404             |
+| `PATCH /recruiter/jobs/{id}` | Saves an edited `description`. Send back the job's `updated_at` |
+| `PATCH /recruiter/jobs/{id}/status` | Sets `{"status": "ready"}` or `{"status": "draft"}`     |
 
 Jobs belong to a company, so everyone with the same email domain sees the same jobs.
 The description is stored as JSONB in the `jobs` table, in the `JobDescription` format.
+
+When saving an edit, the API compares `updated_at` with the saved job. If a colleague saved in between, it returns **409** instead of overwriting their changes.
+A detail stays marked as an AI estimate only until the recruiter changes it or confirms it.
 
 ## Database
 
