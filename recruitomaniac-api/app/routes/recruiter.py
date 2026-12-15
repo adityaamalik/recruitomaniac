@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -15,6 +15,7 @@ from app.ai.job_description import (
     JobDescription,
     generate_job_description,
 )
+from app.cv_uploads import UploadedCandidate, save_uploads
 from app.database import DbSession
 from app.models import AiCall, Job
 from app.security import get_current_user
@@ -209,6 +210,14 @@ def list_jobs(user: LoggedInUser, db: DbSession) -> list[JobSummary]:
 @router.get("/jobs/{job_id}")
 def get_job(job_id: uuid.UUID, user: LoggedInUser, db: DbSession) -> JobOut:
     return job_out(find_company_job(db, job_id, user.company_id))
+
+
+@router.post("/jobs/{job_id}/candidates", status_code=status.HTTP_201_CREATED)
+def upload_candidates(
+    job_id: uuid.UUID, files: list[UploadFile], user: LoggedInUser, db: DbSession
+) -> list[UploadedCandidate]:
+    job = find_company_job(db, job_id, user.company_id)
+    return save_uploads(files, job.id, user, db)
 
 
 # PATCH /recruiter/jobs/{job_id} saves the recruiter's edits to the description.
