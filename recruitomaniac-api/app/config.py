@@ -1,7 +1,7 @@
 from decimal import Decimal
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The .env file sits in the recruitomaniac-api folder, one level above this file.
@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # PostgreSQL connection, e.g. "postgresql://USER:PASSWORD@HOST:5432/DATABASE".
     # Required (there is no default): the server won't start without it.
     database_url: str
+
+    # Optional until a recruiter uploads a CV. Used only by the API.
+    supabase_url: str | None = None
+    supabase_secret_key: SecretStr | None = None
 
     # Signs login tokens, so nobody can make or change one without it. Required.
     # Keep it secret, and make it long (at least 32 characters) with:
