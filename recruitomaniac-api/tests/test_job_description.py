@@ -1,23 +1,31 @@
 """Tests for POST /recruiter/job-descriptions/generate.
 
-These never contact Google. `fake_gemini` gives the route a real Gemini client
-whose requests go to a small function of ours instead of the internet, so the
-SDK's own code (building the request, reading the answer) still runs.
+These never contact Google or your Ollama: `fake_gemini` and `fake_ollama` (in
+conftest.py) answer instead.
+Most need the test database, because every AI call is saved in `ai_calls`.
+The harness itself (retries, costs...) is tested in test_ai_client.py.
 """
 
 import json
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-from google import genai
-from google.genai import types
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.ai.job_description import get_gemini_client
+from app.ai.job_description import MAX_OUTPUT_TOKENS, PROMPT
 from app.config import settings
-from app.main import app
+from app.database import engine
+from app.models import AiCall
+from tests.helpers import (
+    client,
+    gemini_error,
+    gemini_reply,
+    local_ollama,
+    log_in,
+    ollama_reply,
+)
 
-client = TestClient(app)
 URL = "/recruiter/job-descriptions/generate"
 BRIEF = "Senior React developer in Berlin, 5+ years, small fintech team, €70-85k"
 
@@ -37,51 +45,9 @@ GOOD_ANSWER = {
 }
 
 
-def gemini_reply(answer) -> httpx.Response:
-    """An HTTP response shaped like Gemini's, whose text is `answer` as JSON."""
-    text = answer if isinstance(answer, str) else json.dumps(answer)
-    return httpx.Response(
-        200,
-        json={
-            "candidates": [
-                {
-                    "content": {"role": "model", "parts": [{"text": text}]},
-                    "finishReason": "STOP",
-                }
-            ]
-        },
-    )
-
-
-@pytest.fixture
-def fake_gemini():
-    """Call fake_gemini(handler) to make the route use a fake Gemini.
-
-    `handler` receives each request the SDK would send to Google and returns the
-    response. The fixture returns a list where every request is recorded.
-    """
-    requests = []
-
-    def use(handler):
-        def record_and_answer(request):
-            requests.append(request)
-            return handler(request)
-
-        fake_client = genai.Client(
-            api_key="test-key",
-            http_options=types.HttpOptions(
-                httpx_client=httpx.Client(
-                    transport=httpx.MockTransport(record_and_answer)
-                ),
-                retry_options=types.HttpRetryOptions(attempts=1),  # no retries in tests
-            ),
-        )
-        # dependency_overrides: whenever a route asks for get_gemini_client, use ours.
-        app.dependency_overrides[get_gemini_client] = lambda: fake_client
-        return requests
-
-    yield use
-    app.dependency_overrides.clear()  # undo it after the test
+def saved_calls() -> list[AiCall]:
+    with Session(engine) as session:
+        return list(session.scalars(select(AiCall).order_by(AiCall.attempt)))
 
 
 def test_needs_a_login(fake_gemini):
@@ -93,52 +59,62 @@ def test_needs_a_login(fake_gemini):
     assert requests == []  # Gemini was never called
 
 
-def test_returns_a_job_description(fake_gemini, auth_header):
+def test_returns_a_job_description_and_its_ai_call(fake_gemini, empty_tables):
     fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
 
-    response = client.post(URL, json={"brief": BRIEF}, headers=auth_header)
+    response = client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
 
     assert response.status_code == 200
-    assert response.json() == GOOD_ANSWER
+    body = response.json()
+    assert body["description"] == GOOD_ANSWER
+    [call] = saved_calls()
+    assert body["ai_call_id"] == str(call.id)
 
 
-def test_sends_the_brief_rules_and_format_to_gemini(fake_gemini, auth_header):
+def test_records_the_call(fake_gemini, empty_tables):
+    fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
+
+    client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
+
+    [call] = saved_calls()
+    assert call.feature == "job_description"
+    assert call.prompt_version == "job_description.v1"
+    assert call.model == settings.gemini_model
+    assert call.succeeded
+
+
+def test_sends_the_brief_prompt_and_format_to_gemini(fake_gemini, empty_tables):
     requests = fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
 
-    client.post(URL, json={"brief": BRIEF}, headers=auth_header)
+    client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
 
     [request] = requests  # exactly one request
     assert request.url.path.endswith(f"/models/{settings.gemini_model}:generateContent")
     sent = json.loads(request.content)
     assert sent["contents"][0]["parts"][0]["text"] == BRIEF
-    assert "estimated_fields" in sent["systemInstruction"]["parts"][0]["text"]
-    assert sent["generationConfig"]["responseMimeType"] == "application/json"
-    assert (
-        "estimated_fields" in sent["generationConfig"]["responseSchema"]["properties"]
-    )
+    assert sent["systemInstruction"]["parts"][0]["text"] == PROMPT.text
+    config = sent["generationConfig"]
+    assert config["responseMimeType"] == "application/json"
+    assert "estimated_fields" in config["responseSchema"]["properties"]
+    assert config["maxOutputTokens"] == MAX_OUTPUT_TOKENS
 
 
 @pytest.mark.parametrize("brief", ["too short", "x" * 4001])
-def test_rejects_briefs_that_are_too_short_or_too_long(fake_gemini, auth_header, brief):
+def test_rejects_briefs_that_are_too_short_or_too_long(
+    fake_gemini, empty_tables, brief
+):
     requests = fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
 
-    response = client.post(URL, json={"brief": brief}, headers=auth_header)
+    response = client.post(URL, json={"brief": brief}, headers=log_in("jane@acme.de"))
 
     assert response.status_code == 422
     assert requests == []
 
 
-def test_gemini_error_returns_503(fake_gemini, auth_header):
-    busy = {
-        "error": {
-            "code": 429,
-            "message": "Resource exhausted",
-            "status": "RESOURCE_EXHAUSTED",
-        }
-    }
-    fake_gemini(lambda request: httpx.Response(429, json=busy))
+def test_gemini_busy_returns_503(fake_gemini, empty_tables):
+    fake_gemini(lambda request: gemini_error(429, "RESOURCE_EXHAUSTED"))
 
-    response = client.post(URL, json={"brief": BRIEF}, headers=auth_header)
+    response = client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
 
     assert response.status_code == 503
     assert response.json() == {
@@ -146,13 +122,13 @@ def test_gemini_error_returns_503(fake_gemini, auth_header):
     }
 
 
-def test_gemini_taking_too_long_returns_503(fake_gemini, auth_header):
+def test_gemini_taking_too_long_returns_503(fake_gemini, empty_tables):
     def too_slow(request):
         raise httpx.ReadTimeout("timed out", request=request)
 
     fake_gemini(too_slow)
 
-    response = client.post(URL, json={"brief": BRIEF}, headers=auth_header)
+    response = client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
 
     assert response.status_code == 503
 
@@ -161,10 +137,10 @@ def test_gemini_taking_too_long_returns_503(fake_gemini, auth_header):
     "answer",
     ["this is not JSON", {"title": "Only a title"}],  # broken JSON, missing fields
 )
-def test_unusable_answer_returns_503(fake_gemini, auth_header, answer):
+def test_unusable_answer_returns_503(fake_gemini, empty_tables, answer):
     fake_gemini(lambda request: gemini_reply(answer))
 
-    response = client.post(URL, json={"brief": BRIEF}, headers=auth_header)
+    response = client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
 
     assert response.status_code == 503
     assert response.json() == {
@@ -172,9 +148,65 @@ def test_unusable_answer_returns_503(fake_gemini, auth_header, answer):
     }
 
 
-def test_missing_api_key_returns_503(auth_header):
-    # No fake here: the real get_gemini_client runs, and conftest.py left the key empty.
-    response = client.post(URL, json={"brief": BRIEF}, headers=auth_header)
+def test_no_model_available_returns_503(empty_tables):
+    # No fakes here: the real AI clients are used. conftest.py left the Gemini key
+    # empty, and pointed OLLAMA_URL at an address where nothing answers.
+    response = client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
 
     assert response.status_code == 503
-    assert "GEMINI_API_KEY" in response.json()["detail"]
+    assert response.json() == {
+        "detail": "No AI model is available. Start Ollama, "
+        "or add GEMINI_API_KEY to the API's .env."
+    }
+
+
+# --- Picking a model ---------------------------------------------------------------
+
+
+def test_uses_a_local_model_by_default(fake_gemini, fake_ollama, empty_tables):
+    gemini_requests = fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
+    fake_ollama(local_ollama(ollama_reply(GOOD_ANSWER)))
+
+    response = client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
+
+    assert response.status_code == 200
+    assert response.json()["description"] == GOOD_ANSWER
+    assert gemini_requests == []  # local models come first: they're free
+    [call] = saved_calls()
+    assert (call.provider, call.model, call.cost_usd) == ("ollama", "qwen3.5:latest", 0)
+
+
+def test_sends_the_brief_prompt_and_format_to_ollama(fake_ollama, empty_tables):
+    requests = fake_ollama(local_ollama(ollama_reply(GOOD_ANSWER)))
+
+    client.post(URL, json={"brief": BRIEF}, headers=log_in("jane@acme.de"))
+
+    chat = json.loads(requests[-1].content)
+    assert chat["messages"][0] == {"role": "system", "content": PROMPT.text}
+    assert chat["messages"][1] == {"role": "user", "content": BRIEF}
+    assert "estimated_fields" in chat["format"]["properties"]
+    assert chat["options"]["num_predict"] == MAX_OUTPUT_TOKENS
+
+
+def test_uses_the_model_the_recruiter_picked(fake_gemini, fake_ollama, empty_tables):
+    fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
+    fake_ollama(local_ollama(models=["qwen3.5:latest"]))
+    picked = f"gemini/{settings.gemini_model}"
+
+    body = {"brief": BRIEF, "model": picked}
+    response = client.post(URL, json=body, headers=log_in("jane@acme.de"))
+
+    assert response.status_code == 200
+    [call] = saved_calls()
+    assert call.provider == "gemini"
+
+
+def test_picking_a_model_that_is_not_available_returns_422(fake_ollama, empty_tables):
+    requests = fake_ollama(local_ollama())
+    body = {"brief": BRIEF, "model": "ollama/not-installed:1b"}
+
+    response = client.post(URL, json=body, headers=log_in("jane@acme.de"))
+
+    assert response.status_code == 422
+    assert "Please pick another one" in response.json()["detail"]
+    assert [request.url.path for request in requests] == ["/api/tags"]  # no chat

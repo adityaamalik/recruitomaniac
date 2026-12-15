@@ -6,23 +6,36 @@ Most of them need the test database (see conftest.py).
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.main import app
+from app.database import engine
+from app.models import AiCall, Job
+from tests.helpers import client, gemini_error, gemini_reply, log_in
 from tests.test_job_description import BRIEF, GOOD_ANSWER
 
-client = TestClient(app)
 
-
-def log_in(email):
-    """Log in through the API, like the web app does, and return the headers."""
-    response = client.post("/auth/login", json={"email": email, "code": "0000"})
-    return {"Authorization": f"Bearer {response.json()['token']}"}
-
-
-def save_job(headers, title="Senior React Developer"):
-    body = {"brief": BRIEF, "description": GOOD_ANSWER | {"title": title}}
+def save_job(headers, title="Senior React Developer", ai_call_id=None):
+    body = {
+        "brief": BRIEF,
+        "description": GOOD_ANSWER | {"title": title},
+        "ai_call_id": ai_call_id,
+    }
     return client.post("/recruiter/jobs", json=body, headers=headers)
+
+
+def generate(headers):
+    """Generate a job description with the fake Gemini and return its ai_call_id."""
+    response = client.post(
+        "/recruiter/job-descriptions/generate", json={"brief": BRIEF}, headers=headers
+    )
+    return response.json()["ai_call_id"]
+
+
+def ai_call_of(job_id) -> uuid.UUID | None:
+    """Which AI call the saved job is linked to, read from the database."""
+    with Session(engine) as session:
+        return session.get(Job, uuid.UUID(job_id)).ai_call_id
 
 
 @pytest.mark.parametrize(
@@ -150,6 +163,65 @@ def test_deleted_user_cannot_save_jobs(migrated_database, auth_header):
     response = save_job(auth_header)
 
     assert response.status_code == 401
+
+
+# Linking a saved job to the AI call that wrote it
+
+
+def test_saved_job_is_linked_to_the_ai_call(empty_tables, fake_gemini):
+    fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
+    jane = log_in("jane@acme.de")
+    ai_call_id = generate(jane)
+
+    response = save_job(jane, ai_call_id=ai_call_id)
+
+    assert response.status_code == 201
+    assert str(ai_call_of(response.json()["id"])) == ai_call_id
+
+
+def test_job_can_be_saved_without_an_ai_call(empty_tables):
+    response = save_job(log_in("jane@acme.de"))
+
+    assert response.status_code == 201
+    assert ai_call_of(response.json()["id"]) is None
+
+
+def test_colleague_can_save_a_job_generated_by_someone_else(empty_tables, fake_gemini):
+    fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
+    ai_call_id = generate(log_in("jane@acme.de"))
+
+    response = save_job(log_in("max@acme.de"), ai_call_id=ai_call_id)
+
+    assert response.status_code == 201
+
+
+def test_cannot_link_another_companys_ai_call(empty_tables, fake_gemini):
+    fake_gemini(lambda request: gemini_reply(GOOD_ANSWER))
+    ai_call_id = generate(log_in("jane@acme.de"))
+
+    response = save_job(log_in("john@other.de"), ai_call_id=ai_call_id)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Unknown AI call."}
+
+
+def test_cannot_link_a_failed_ai_call(empty_tables, fake_gemini):
+    # The first attempt fails, the retry works: link only the attempt that worked.
+    replies = [gemini_error(503, "UNAVAILABLE"), gemini_reply(GOOD_ANSWER)]
+    fake_gemini(lambda request: replies.pop(0))
+    jane = log_in("jane@acme.de")
+    worked = generate(jane)
+    with Session(engine) as session:
+        failed = session.scalars(select(AiCall.id).where(~AiCall.succeeded)).one()
+
+    assert save_job(jane, ai_call_id=str(failed)).status_code == 422
+    assert save_job(jane, ai_call_id=worked).status_code == 201
+
+
+def test_cannot_link_an_ai_call_that_does_not_exist(empty_tables):
+    response = save_job(log_in("jane@acme.de"), ai_call_id=str(uuid.uuid4()))
+
+    assert response.status_code == 422
 
 
 # Editing (PATCH /recruiter/jobs/{id})

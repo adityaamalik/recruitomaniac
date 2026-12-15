@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
@@ -41,3 +43,16 @@ def test_database_url_is_required(monkeypatch):
 
     with pytest.raises(ValidationError, match="database_url"):
         Settings(_env_file=None)
+
+
+def test_ai_prices_are_read_as_json(monkeypatch):
+    # The same format as the example in .env.example.
+    monkeypatch.setenv(
+        "AI_PRICES", '{"gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50}}'
+    )
+
+    settings = Settings(_env_file=None)
+
+    price = settings.ai_prices["gemini-3.5-flash-lite"]
+    assert price.input == Decimal("0.30")
+    assert price.output == Decimal("2.50")

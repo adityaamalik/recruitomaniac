@@ -1,10 +1,18 @@
+from decimal import Decimal
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The .env file sits in the recruitomaniac-api folder, one level above this file.
 ENV_FILE = Path(__file__).parent.parent / ".env"
+
+
+class ModelPrice(BaseModel):
+    """What a model costs, in US dollars per 1 million tokens."""
+
+    input: Decimal  # the tokens we send (prompt, brief, CV...)
+    output: Decimal  # the tokens Gemini writes, including its "thinking"
 
 
 class Settings(BaseSettings):
@@ -40,6 +48,33 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     # Which Gemini model to use. Change it here when Google releases newer ones.
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Another model to try when the main one keeps failing (for example, when it's
+    # overloaded). Optional: without it, the API gives up after the main model.
+    gemini_fallback_model: str | None = None
+
+    # Where Ollama answers, to use the AI models installed on this computer (free).
+    # Optional: without Ollama, only Gemini is offered.
+    ollama_url: str = "http://localhost:11434"
+
+    # The model the web app selects first, such as "ollama/qwen3.5:latest" or
+    # "gemini/gemini-3.5-flash-lite". Optional: without it (or when that model
+    # isn't available), the first local model is used, or else Gemini.
+    default_ai_model: str | None = None
+
+    # How many times to try each model when it has a temporary problem.
+    ai_max_attempts: int = Field(default=2, ge=1)
+    # Seconds to wait before trying again. The wait doubles each time: 1, 2, 4...
+    ai_retry_wait_seconds: float = Field(default=1.0, ge=0)
+
+    # What each model costs, in US dollars per 1 million tokens, to work out what
+    # each AI call cost. Prices change: check https://ai.google.dev/pricing and
+    # update them here, or set AI_PRICES in .env as JSON. A model missing from this
+    # list still works, but its calls are saved without a cost.
+    ai_prices: dict[str, ModelPrice] = {
+        "gemini-3.5-flash-lite": ModelPrice(
+            input=Decimal("0.30"), output=Decimal("2.50")
+        ),
+    }
 
 
 # Create the settings once. Other files import this object:

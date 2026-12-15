@@ -10,8 +10,10 @@ import {
 } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { JobDescription } from "../../../_lib/job-description";
+import { useAiModels } from "../../../_lib/use-ai-models";
 import { useCurrentUser } from "../../../_lib/use-current-user";
 import { JobDescriptionView } from "../job-description-view";
+import { AiModelPicker } from "./ai-model-picker";
 
 // The API accepts briefs of this length (see JobBrief in the API).
 const MIN_LENGTH = 20;
@@ -20,16 +22,27 @@ const MAX_LENGTH = 4000;
 const EXAMPLE_BRIEF =
   "Senior React developer for our payments team in Berlin. 5+ years of React and TypeScript. Small team, mostly remote.";
 
+// What POST /recruiter/job-descriptions/generate sends back.
+type GeneratedJob = {
+  ai_call_id: string;
+  description: JobDescription;
+};
+
 export function NewJobForm() {
   const router = useRouter();
   // Sends visitors who aren't logged in to /login.
   const { user, error: loginError } = useCurrentUser();
+  // The AI models the recruiter can pick from, and the one they picked.
+  const aiModels = useAiModels();
 
   const [brief, setBrief] = useState("");
   const [job, setJob] = useState<JobDescription | null>(null);
   // The brief the job was generated from. It's saved with the job, even if the
   // recruiter changes the text box afterwards.
   const [jobBrief, setJobBrief] = useState("");
+  // The API's record of the AI call that wrote the job. Saved with the job, so
+  // we know which AI model and prompt version wrote it.
+  const [aiCallId, setAiCallId] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<React.ReactNode>(null);
@@ -55,18 +68,25 @@ export function NewJobForm() {
       const response = await apiFetch("/recruiter/job-descriptions/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief }),
+        body: JSON.stringify({ brief, model: aiModels.selectedId }),
       });
 
       if (response.ok) {
-        setJob(await response.json());
+        const generated: GeneratedJob = await response.json();
+        setJob(generated.description);
+        setAiCallId(generated.ai_call_id);
         setJobBrief(brief);
         setSaveError(null);
       } else if (response.status === 401) {
         setError(<LoginExpiredMessage />);
       } else if (response.status === 422) {
+        // 422: the brief's length, or a model that isn't available any more.
+        // Our API's own messages are text; FastAPI's checks send a list.
+        const body = await response.json().catch(() => null);
         setError(
-          `Write between ${MIN_LENGTH} and ${MAX_LENGTH.toLocaleString("en")} characters.`,
+          typeof body?.detail === "string"
+            ? body.detail
+            : `Write between ${MIN_LENGTH} and ${MAX_LENGTH.toLocaleString("en")} characters.`,
         );
       } else {
         // Our API explains problems in "detail", e.g. "The AI is unavailable right now."
@@ -93,7 +113,11 @@ export function NewJobForm() {
       const response = await apiFetch("/recruiter/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief: jobBrief, description: job }),
+        body: JSON.stringify({
+          brief: jobBrief,
+          description: job,
+          ai_call_id: aiCallId,
+        }),
       });
 
       if (response.ok) {
@@ -143,14 +167,24 @@ export function NewJobForm() {
           />
         </label>
 
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="text-sm text-(--subtle)">
-            {brief.length.toLocaleString("en")} /{" "}
-            {MAX_LENGTH.toLocaleString("en")} characters
-          </p>
+        <p className="text-sm text-(--subtle)">
+          {brief.length.toLocaleString("en")} /{" "}
+          {MAX_LENGTH.toLocaleString("en")} characters
+        </p>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-72">
+            <AiModelPicker
+              models={aiModels.models}
+              selectedId={aiModels.selectedId}
+              onSelect={aiModels.selectModel}
+              error={aiModels.error}
+            />
+          </div>
           <button
             type="submit"
-            disabled={isLoading}
+            // No model selected: there's nothing to generate with (yet).
+            disabled={isLoading || !aiModels.selectedId}
             className={`${primaryButton} px-6 py-3`}
           >
             {isLoading
