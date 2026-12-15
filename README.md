@@ -6,24 +6,18 @@ An AI-assisted recruitment platform: AI handles the repetitive work, and people 
 
 > **Work in progress.** This is a portfolio project, so please don't upload real candidate data.
 
-## How it will work
+## What works today
 
-1. A company shares a role.
-2. AI reads the CVs and builds candidate profiles.
-3. A person reviews and approves who moves forward.
-4. Interviews are scheduled with the hiring team.
-5. The team makes the final decision.
+Recruiters can take a role from a short brief to a job description ready to paste into a job board.
 
-## Status
+1. Sign in with a work email and the demo code `0000`. The email domain determines which company dashboard you see. Email delivery is still pending.
+2. Enter a role brief and choose an available model from Ollama or Gemini. The model generates a structured description and flags details it estimated, such as salary or location.
+3. Save the description as a draft on the company dashboard. You and your colleagues can edit it, confirm estimates, and mark it ready. The API detects edits based on an outdated version so one recruiter cannot silently overwrite another's changes.
+4. Copy the description as formatted or plain text, with or without salary, for posting.
 
-| Feature                                                  | Status                              |
-| -------------------------------------------------------- | ----------------------------------- |
-| Public pages (home, about, pricing, how it works, contact) | Built                             |
-| Log in with a work email; company from the email domain | Built (demo code `0000`, no email yet) |
-| API server, checking logins on private routes            | Built                               |
-| Database (companies and users tables)                    | Built                               |
-| Job postings, CV parsing and candidate profiling         | Planned                             |
-| Human review, interview scheduling and dashboard         | Planned                             |
+The public site includes home, about, pricing, how-it-works, and contact pages. The contact form is a UI prototype.
+
+The API checks login tokens on private routes and scopes jobs to the recruiter's company. PostgreSQL stores companies, users, jobs, and AI call records. Each model attempt records the provider, model, prompt version, duration, and outcome, with token counts and estimated cost when available. [API documentation](recruitomaniac-api/README.md)
 
 ## Tech stack
 
@@ -76,4 +70,8 @@ Each `.env.example` explains where to find the values.
 
 ## Roadmap
 
-Planned work is tracked in [GitHub Issues](https://github.com/adityaamalik/recruitomaniac/issues).
+- **Candidate intake.** Recruiters will be able to upload CVs to a job and generate candidate profiles from them. [CV uploads #24](https://github.com/adityaamalik/recruitomaniac/issues/24) · [CV parsing #25](https://github.com/adityaamalik/recruitomaniac/issues/25)
+- **Candidate review.** Match candidates to a role, let recruiters review them and update their status, and delete candidate data on request or after a retention period. [Matching #26](https://github.com/adityaamalik/recruitomaniac/issues/26) · [Review and status #27](https://github.com/adityaamalik/recruitomaniac/issues/27) · [Data retention #28](https://github.com/adityaamalik/recruitomaniac/issues/28)
+- **AI evaluation and budgets.** Measure model quality and cost, publish evaluation results, and give each company a usage page and monthly AI budget. [Evaluations #30](https://github.com/adityaamalik/recruitomaniac/issues/30) · [Usage and budgets #31](https://github.com/adityaamalik/recruitomaniac/issues/31)
+
+The longer-term hiring workflow includes scheduling interviews and having the hiring team make the final decision.
