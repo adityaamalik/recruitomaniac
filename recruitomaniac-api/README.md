@@ -52,22 +52,82 @@ To require a login:
 
 To try a protected route on the `/docs` page, call `POST /auth/login` and copy the `token` from the answer. Then click **Authorize** and paste it in.
 
-## AI (Gemini)
+## AI (Ollama or Gemini)
 
-The AI features use Google's [Gemini API](https://aistudio.google.com/) through the `google-genai` package.
-Put your key in `.env` as `GEMINI_API_KEY`. Only the API ever sees it, never the web app.
+The AI features can use two kinds of models. The recruiter picks one in the web app:
 
-`POST /recruiter/job-descriptions/generate` turns a short brief into a full job description:
+- **Local models, through [Ollama](https://ollama.com)**: free, and nothing leaves the computer. Ollama has to run on the same computer as the API, so this works on your own machine, not for visitors of a hosted version.
+- **Google's [Gemini](https://aistudio.google.com/)**, through the `google-genai` package: paid per token. Put your key in `.env` as `GEMINI_API_KEY`. Only the API ever sees it, never the web app.
 
-```json
-{ "brief": "Senior React developer in Berlin, 5+ years, small fintech team" }
+To use a local model, install Ollama, download a model and make sure Ollama is running:
+
+```bash
+ollama pull qwen3.5   # about 8 GB, once
+ollama list           # the models you have
 ```
 
-The answer always has the same fields, defined by `JobDescription` in [`app/ai/job_description.py`](app/ai/job_description.py).
-Gemini is given that class as its response schema, so it always replies in that shape.
-When the brief doesn't say something, such as the salary, Gemini estimates it and lists it in `estimated_fields`, so the recruiter knows what to check.
+`GET /ai/models` lists the models the API can use right now: every model installed in Ollama that can write text (embedding models are left out), then Gemini if there's a key. Local models come first, so they're the default. Set `DEFAULT_AI_MODEL` to pick another one.
 
-The tests never call the real Gemini: they use a fake one (see `tests/test_job_description.py`).
+```json
+{
+  "models": [
+    { "id": "ollama/qwen3.5:latest", "provider": "ollama", "name": "qwen3.5:latest", "local": true },
+    { "id": "gemini/gemini-3.5-flash-lite", "provider": "gemini", "name": "gemini-3.5-flash-lite", "local": false }
+  ],
+  "default": "ollama/qwen3.5:latest"
+}
+```
+
+`POST /recruiter/job-descriptions/generate` turns a short brief into a full job description, with the model the recruiter picked (or the default, without `model`):
+
+```json
+{ "brief": "Senior React developer in Berlin, 5+ years, small fintech team", "model": "ollama/qwen3.5:latest" }
+```
+
+It answers with `{"ai_call_id": "...", "description": {...}}`. The description always has the same fields, defined by `JobDescription` in [`app/ai/job_description.py`](app/ai/job_description.py).
+The model is given that class as its response schema, so it always replies in that shape.
+When the brief doesn't say something, such as the salary, the model estimates it and lists it in `estimated_fields`, so the recruiter knows what to check.
+A model that isn't available returns **422**. No model at all returns **503**.
+
+With Qwen 3.5 on a Mac, a job description takes about 7 to 15 seconds (a few more the first time, while Ollama loads the model). Local models don't "think" before answering here: it made Qwen 3.5 five times slower without a better result.
+
+The tests never call the real Gemini or your Ollama: they use fake ones (see `tests/helpers.py`).
+
+### The AI harness
+
+Every AI feature calls a model through `ask_ai()` in [`app/ai/client.py`](app/ai/client.py), never directly. Each provider has a small file in [`app/ai/providers/`](app/ai/providers/) (`gemini.py`, `ollama.py`) with the same `ask()` function, so the harness treats them the same way. It:
+
+- **Retries temporary problems**, such as the model being overloaded (429, 5xx), timeouts or lost connections. It waits 1s, then 2s, 4s... Mistakes in our own request, such as a wrong key or a model that isn't installed, aren't retried.
+- **Tries a fallback model** after Gemini's last attempt, if `GEMINI_FALLBACK_MODEL` is set. Local models have no fallback, so a local call never turns into a paid one.
+- **Checks the answer** against the feature's format. An answer in the wrong format isn't retried, because the same request would likely give the same answer.
+- **Limits each answer's length** with `max_output_tokens`, so one call can't cost more than a set amount.
+- **Saves every attempt** in the `ai_calls` table: company, feature, provider (`ollama` or `gemini`), model, prompt version, attempt number, success or the error, tokens, cost and duration.
+
+`ai_calls` never stores what was sent or answered, only facts about the call. Briefs and CVs can contain personal data.
+
+AI errors become **503** in every route (422 for a model that isn't available), with a message the web app shows (see `ai_error` in `app/main.py`).
+
+**Prompts** are files in [`app/ai/prompts/`](app/ai/prompts/), named `<name>.v<version>.md`. To change a prompt, add the next version and point the feature to it, instead of editing the old file. Each AI call records its prompt version, and each saved job is linked to the call that wrote it (`jobs.ai_call_id`).
+
+**Costs** of Gemini calls are worked out from the token counts and the prices in `AI_PRICES` (US dollars per 1 million tokens). Prices change, so check [Google's pricing page](https://ai.google.dev/pricing). A model without a price still works, but its calls are saved without a cost. Local calls are saved with a cost of 0, and still with their tokens and duration, to compare models.
+
+To see what the AI has cost so far, run this in the Supabase SQL editor:
+
+```sql
+SELECT feature, provider, model, count(*) AS calls, sum(cost_usd) AS cost_usd,
+       avg(duration_ms) AS avg_ms
+FROM ai_calls GROUP BY feature, provider, model;
+```
+
+| Setting                 | Default                 | What it does                                  |
+| ----------------------- | ----------------------- | --------------------------------------------- |
+| `OLLAMA_URL`            | `http://localhost:11434` | Where Ollama answers                         |
+| `DEFAULT_AI_MODEL`      | the first local model   | The model selected first, such as `ollama/qwen3.5:latest` |
+| `GEMINI_MODEL`          | `gemini-3.5-flash-lite` | The Gemini model offered                      |
+| `GEMINI_FALLBACK_MODEL` | none                    | The model to try when Gemini's main one fails |
+| `AI_MAX_ATTEMPTS`       | `2`                     | Tries per model for temporary problems        |
+| `AI_RETRY_WAIT_SECONDS` | `1`                     | The first wait before retrying. It doubles    |
+| `AI_PRICES`             | the default model       | Prices, as JSON (see `.env.example`)          |
 
 ## Jobs
 
@@ -75,7 +135,7 @@ Generating a job description doesn't save it. These routes do:
 
 | Route                        | What it does                                                   |
 | ---------------------------- | -------------------------------------------------------------- |
-| `POST /recruiter/jobs`       | Saves `{"brief": ..., "description": ...}` as a draft          |
+| `POST /recruiter/jobs`       | Saves `{"brief", "description", "ai_call_id"}` as a draft      |
 | `GET /recruiter/jobs`        | Lists the company's jobs, newest first                         |
 | `GET /recruiter/jobs/{id}`   | Returns one job. Another company's job returns 404             |
 | `PATCH /recruiter/jobs/{id}` | Saves an edited `description`. Send back the job's `updated_at` |
@@ -136,12 +196,16 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/recruitomaniac_test uv ru
 | `app/accounts.py`     | Work emails only, and finding or creating users and companies   |
 | `app/database.py`     | Connects to PostgreSQL and gives routes a session (`DbSession`) |
 | `app/models.py`       | The database tables, as Python classes                          |
-| `app/ai/`             | The AI features, such as writing job descriptions with Gemini   |
+| `app/ai/client.py`    | The AI harness: every AI call goes through it                   |
+| `app/ai/providers/`   | Calling Gemini and Ollama, the same way for both                |
+| `app/ai/prompts/`     | The prompts, one file per version                               |
+| `app/ai/`             | The AI features, such as writing job descriptions               |
 | `migrations/`         | Alembic's setup (`env.py`) and the migrations (`versions/`)     |
 | `alembic.ini`         | Alembic's settings                                              |
 | `app/routes/`         | One file per group of routes, such as `auth.py`                 |
 | `tests/`              | Automatic tests, run with pytest                                |
 | `tests/conftest.py`   | Shared test setup, such as the test database and test tokens    |
+| `tests/helpers.py`    | Logging in, and the fake Gemini and Ollama that tests use       |
 | `.env.example`        | The settings the API needs. Copy it to `.env`                   |
 | `pyproject.toml`      | Project details and the packages it needs                       |
 | `uv.lock`             | Exact package versions. uv updates it, so don't edit it         |

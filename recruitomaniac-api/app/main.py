@@ -1,8 +1,10 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.ai.client import AiError
 from app.config import settings
-from app.routes import auth, recruiter
+from app.routes import ai, auth, recruiter
 
 # `app` is our server. Every URL (route) we create is attached to it.
 app = FastAPI(title="Recruitomaniac API")
@@ -21,7 +23,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# When the AI can't answer (see app/ai/client.py), any route stops with the
+# error's status, usually 503 "Service Unavailable", and a message the web app shows.
+@app.exception_handler(AiError)
+def ai_error(request: Request, error: AiError) -> JSONResponse:
+    return JSONResponse(
+        status_code=error.status_code, content={"detail": error.message}
+    )
+
+
 # Add the routes from each file in app/routes/.
+app.include_router(ai.router)
 app.include_router(auth.router)
 app.include_router(recruiter.router)
 

@@ -27,10 +27,21 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "postgresql://unused@localhost
 # Tests never call the real Gemini (and never spend your quota): they use a fake one.
 # An empty key also makes sure your real key in .env is never used.
 os.environ["GEMINI_API_KEY"] = ""
+# The same AI settings for everyone, whatever your .env says. No waiting between
+# retries, so the tests stay fast.
+os.environ["GEMINI_FALLBACK_MODEL"] = ""
+# Tests never use your Ollama either: nothing answers at this address.
+os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
+os.environ["DEFAULT_AI_MODEL"] = ""
+os.environ["AI_MAX_ATTEMPTS"] = "2"
+os.environ["AI_RETRY_WAIT_SECONDS"] = "0"
 
 # These imports must come after setting the variables above.
+from app.ai.client import AiClients, get_ai_clients
 from app.database import engine
+from app.main import app
 from app.security import create_login_token
+from tests.helpers import fake_gemini_client, fake_ollama_client, no_ollama
 
 # Alembic's settings file, in the recruitomaniac-api folder.
 alembic_config = Config(Path(__file__).parent.parent / "alembic.ini")
@@ -57,7 +68,52 @@ def empty_tables(migrated_database):
     """For tests that save rows through the API: delete all rows afterwards."""
     yield
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE jobs, users, companies"))
+        connection.execute(text("TRUNCATE ai_calls, jobs, users, companies"))
+
+
+@pytest.fixture
+def fake_ai():
+    """Fake AI clients for the routes: no Gemini key, and Ollama isn't running.
+
+    fake_gemini and fake_ollama (below) replace one of them with a fake that answers.
+    """
+    clients = AiClients(gemini=None, ollama=fake_ollama_client(no_ollama, []))
+    # dependency_overrides: whenever a route asks for get_ai_clients, use ours.
+    app.dependency_overrides[get_ai_clients] = lambda: clients
+    yield clients
+    app.dependency_overrides.clear()  # undo it after the test
+
+
+@pytest.fixture
+def fake_gemini(fake_ai):
+    """Call fake_gemini(handler) to make the routes use a fake Gemini.
+
+    `handler` receives each request the SDK would send to Google and returns the
+    response (see tests/helpers.py). It returns a list where every request is
+    recorded.
+    """
+    requests = []
+
+    def use(handler):
+        fake_ai.gemini = fake_gemini_client(handler, requests)
+        return requests
+
+    return use
+
+
+@pytest.fixture
+def fake_ollama(fake_ai):
+    """Call fake_ollama(handler) to make the routes use a fake Ollama.
+
+    Like fake_gemini, for requests to Ollama (see local_ollama in tests/helpers.py).
+    """
+    requests = []
+
+    def use(handler):
+        fake_ai.ollama = fake_ollama_client(handler, requests)
+        return requests
+
+    return use
 
 
 @pytest.fixture

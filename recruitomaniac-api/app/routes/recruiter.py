@@ -1,22 +1,22 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from google import genai
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.accounts import LoggedInUser
+from app.ai.client import AiClientsDep, available_models, choose_model
 from app.ai.job_description import (
     EstimatedField,
+    GenerateRequest,
     JobBrief,
     JobDescription,
     generate_job_description,
-    get_gemini_client,
 )
 from app.database import DbSession
-from app.models import Job
+from app.models import AiCall, Job
 from app.security import get_current_user
 
 # Routes used by recruiters, such as managing jobs and candidates.
@@ -40,6 +40,17 @@ router = APIRouter(
 JobStatus = Literal["draft", "ready"]
 
 
+class GeneratedJobDescription(BaseModel):
+    """A job description the AI wrote, and the ID of that AI call.
+
+    The web app sends the ID back when saving the job, so the job records which
+    model and prompt version wrote it.
+    """
+
+    ai_call_id: uuid.UUID
+    description: JobDescription
+
+
 class JobCreate(JobBrief):
     """What the web app sends to save a job: the brief, plus the description.
 
@@ -47,6 +58,8 @@ class JobCreate(JobBrief):
     """
 
     description: JobDescription
+    # From GeneratedJobDescription. Optional, so a job can be saved without it.
+    ai_call_id: uuid.UUID | None = None
 
 
 class JobSummary(BaseModel):
@@ -136,26 +149,44 @@ def keep_estimates(old: JobDescription, new: JobDescription) -> list[EstimatedFi
 # POST /recruiter/job-descriptions/generate turns a short brief into a full job
 # description. Nothing is saved: the result goes back to the web app.
 #
-# FastAPI reads the request body into `body` and checks it against JobBrief.
-# A brief that's too short or too long gets a 422 error without calling Gemini.
+# FastAPI reads the request body into `body` and checks it against
+# GenerateRequest. A brief that's too short or too long gets a 422 error without
+# calling the AI. So does a model that isn't available (see choose_model).
 @router.post("/job-descriptions/generate")
 def generate(
-    body: JobBrief,
-    gemini: Annotated[genai.Client, Depends(get_gemini_client)],
-) -> JobDescription:
-    return generate_job_description(gemini, body.brief)
+    body: GenerateRequest, user: LoggedInUser, ai: AiClientsDep
+) -> GeneratedJobDescription:
+    model = choose_model(available_models(ai), wanted_id=body.model)
+    answer = generate_job_description(ai, model, body.brief, company_id=user.company_id)
+    return GeneratedJobDescription(ai_call_id=answer.call_id, description=answer.output)
 
 
 # POST /recruiter/jobs saves a job for the user's company.
 # status_code=201 means "created".
 @router.post("/jobs", status_code=status.HTTP_201_CREATED)
 def create_job(body: JobCreate, user: LoggedInUser, db: DbSession) -> JobOut:
+    if body.ai_call_id is not None:
+        # Only link a successful job description call made for this company.
+        ai_call = db.scalars(
+            select(AiCall).where(
+                AiCall.id == body.ai_call_id,
+                AiCall.company_id == user.company_id,
+                AiCall.feature == "job_description",
+                AiCall.succeeded,
+            )
+        ).one_or_none()
+        if ai_call is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unknown AI call."
+            )
+
     job = Job(
         company_id=user.company_id,
         created_by=user,
         brief=body.brief,
         # mode="json" turns values like WorkMode.REMOTE into plain text ("remote").
         description=body.description.model_dump(mode="json"),
+        ai_call_id=body.ai_call_id,
     )
     db.add(job)
     db.commit()
