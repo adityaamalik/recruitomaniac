@@ -61,7 +61,7 @@ export function DashboardContent() {
 
       <section className="rounded-3xl border border-(--line) bg-white p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-2xl font-semibold tracking-tight">Jobs</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Job descriptions</h2>
           <Link href="/dashboard/jobs/new" className={`${primaryButton} px-6 py-2.5`}>
             Write a job description
           </Link>

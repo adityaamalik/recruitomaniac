@@ -8,16 +8,17 @@ An AI-assisted recruitment platform: AI handles the repetitive work, and people 
 
 ## What works today
 
-Recruiters can take a role from a short brief to a job description ready to paste into a job board.
+Recruiters can turn a short brief into a reviewed job description, publish an opening, and receive applications.
 
 1. Sign in with a work email and the demo code `0000`. The email domain determines which company dashboard you see. Email delivery is still pending.
 2. Enter a role brief and choose an available model from Ollama or Gemini. The model generates a structured description and flags details it estimated, such as salary or location.
 3. Save the description as a draft on the company dashboard. You and your colleagues can edit it, confirm estimates, and mark it ready. The API detects edits based on an outdated version so one recruiter cannot silently overwrite another's changes.
-4. Copy the description as formatted or plain text, with or without salary, for posting.
+4. From a ready description, choose **Create a job with this description**, select any extra questions, and publish. Each opening keeps a copy of the description as published. You can also copy the description for an external job board.
+5. Candidates browse **Open jobs** at `/jobs` across all companies. Applying takes a name, email, phone, current city and country, answers to the selected questions, and a PDF CV of up to 5 MB. The first submission creates a candidate identity automatically. Recruiters can view applications and close the opening from the description page.
 
 The public site includes home, about, pricing, how-it-works, and contact pages. The contact form is a UI prototype.
 
-The API checks login tokens on private routes and scopes jobs to the recruiter's company. PostgreSQL stores companies, users, jobs, and AI call records. Each model attempt records the provider, model, prompt version, duration, and outcome, with token counts and estimated cost when available. [API documentation](recruitomaniac-api/README.md)
+The API checks login tokens on private routes and scopes jobs to the recruiter's company. PostgreSQL stores descriptions, openings, applicant identities, submissions, and AI call records. The API stores CVs in private Supabase Storage. Configure the API’s storage credentials before trying an application. Each model attempt records the provider, model, prompt version, duration, and outcome, with token counts and estimated cost when available. [API documentation](recruitomaniac-api/README.md)
 
 ## Tech stack
 
