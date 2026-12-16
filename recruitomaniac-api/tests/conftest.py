@@ -13,6 +13,9 @@ from sqlalchemy import text
 # A real environment variable wins over your .env file, so tests always use these.
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters"
 os.environ["DEMO_LOGIN_CODE"] = "0000"
+# Upload tests inject fake storage. Ignore any Supabase credentials in .env.
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_SECRET_KEY"] = ""
 
 # Database tests need a throwaway PostgreSQL database: they delete all its tables.
 # CI provides one. On your computer, they're skipped unless you set TEST_DATABASE_URL.

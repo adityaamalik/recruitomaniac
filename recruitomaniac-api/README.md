@@ -147,6 +147,12 @@ The description is stored as JSONB in the `jobs` table, in the `JobDescription` 
 When saving an edit, the API compares `updated_at` with the saved job. If a colleague saved in between, it returns **409** instead of overwriting their changes.
 A detail stays marked as an AI estimate only until the recruiter changes it or confirms it.
 
+## Recruiter CV uploads
+
+Set `SUPABASE_URL` to the project URL for the API's database and `SUPABASE_SECRET_KEY` to a server-side `sb_secret_` key in the API's `.env`. The first upload creates the private `recruitomaniac-cvs` bucket with a PDF MIME restriction and a 5 MB limit. Each batch checks that the bucket is private. Keep access to this bucket restricted to the backend when configuring Storage policies. [Supabase bucket documentation](https://supabase.com/docs/guides/storage/buckets/creating-buckets)
+
+Send a signed-in recruiter's bearer token to `POST /recruiter/jobs/{job_id}/candidates` with one multipart `files` field per PDF. Use made-up CVs with the demo login. The API validates the whole batch and accepts up to 5,242,880 bytes per file. A successful response (`201`) lists each candidate's ID, original filename, status, and creation time in upload order. A different company's job returns `404`, an oversized file returns `413`, and an invalid PDF returns `422`.
+
 ## Database
 
 The API stores its data in PostgreSQL, hosted by Supabase. It uses:

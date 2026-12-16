@@ -1,0 +1,66 @@
+"""Server-side access to the private Supabase bucket used for CVs."""
+
+from contextlib import contextmanager
+
+import httpx
+from fastapi import HTTPException
+
+from app.config import settings
+
+BUCKET = "recruitomaniac-cvs"
+MAX_PDF_BYTES = 5 * 1024 * 1024
+
+
+class CvStorage:
+    def __init__(self, client: httpx.Client):
+        self.client = client
+
+    def ensure_private_bucket(self) -> None:
+        bucket = self.client.get(f"bucket/{BUCKET}")
+        # Some Storage API versions return HTTP 400 with a nested 404.
+        missing = bucket.status_code == 404 or (
+            bucket.status_code == 400
+            and bucket.json().get("message") == "Bucket not found"
+        )
+        if missing:
+            created = self.client.post(
+                "bucket",
+                json={
+                    "name": BUCKET,
+                    "public": False,
+                    "allowed_mime_types": ["application/pdf"],
+                    "file_size_limit": MAX_PDF_BYTES,
+                },
+            )
+            # Another request may have created the bucket concurrently. Read back
+            # its visibility before sending any bytes, even in that case.
+            if created.is_error and created.status_code not in (400, 409):
+                created.raise_for_status()
+            bucket = self.client.get(f"bucket/{BUCKET}")
+        bucket.raise_for_status()
+        if bucket.json().get("public") is not False:
+            raise HTTPException(503, "CV storage must use a private bucket.")
+
+    def upload(self, path: str, data: bytes) -> None:
+        self.client.post(
+            f"object/{BUCKET}/{path}",
+            content=data,
+            headers={"Content-Type": "application/pdf", "x-upsert": "false"},
+        ).raise_for_status()
+
+    def remove(self, paths: list[str]) -> None:
+        self.client.request(
+            "DELETE", f"object/{BUCKET}", json={"prefixes": paths}
+        ).raise_for_status()
+
+
+@contextmanager
+def open_cv_storage():
+    if not settings.supabase_url or not settings.supabase_secret_key:
+        raise HTTPException(503, "CV storage is not configured.")
+    with httpx.Client(
+        base_url=f"{settings.supabase_url.rstrip('/')}/storage/v1/",
+        headers={"apikey": settings.supabase_secret_key.get_secret_value()},
+        timeout=30,
+    ) as client:
+        yield CvStorage(client)
