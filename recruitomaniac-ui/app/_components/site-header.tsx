@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Logo, primaryButton } from "./ui";
 
 export const navLinks = [
+  { label: "Open jobs", href: "/jobs" },
   { label: "Features", href: "/#features" },
   { label: "How it works", href: "/how-it-works" },
   { label: "Pricing", href: "/pricing" },
