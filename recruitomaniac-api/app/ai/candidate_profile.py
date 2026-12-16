@@ -1,0 +1,114 @@
+"""Build and check a factual profile from the text of one CV."""
+
+import json
+import re
+import uuid
+from datetime import date
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.ai.client import (
+    AiAnswer,
+    AiClients,
+    AiModel,
+    AiUnusableAnswer,
+    ask_ai,
+    load_prompt,
+)
+
+PROMPT = load_prompt("candidate_profile", version=1)
+MODEL = AiModel("ollama", "qwen3.5:latest")
+MAX_OUTPUT_TOKENS = 2048
+
+# Keep the precision supplied by the CV. A year alone never becomes January 1.
+CvDate = Annotated[str, Field(pattern=r"^[0-9]{4}(-(0[1-9]|1[0-2]))?$")]
+
+
+class ProfileFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Employment(ProfileFields):
+    company: str | None
+    title: str | None
+    start: CvDate | None
+    end: CvDate | None
+    summary: str | None
+
+
+class CandidateProfile(ProfileFields):
+    name: str | None
+    contact_email: EmailStr | None
+    location: str | None
+    current_title: str | None
+    years_of_experience: float | None = Field(ge=0, allow_inf_nan=False)
+    skills: list[str]
+    work_history: list[Employment]
+    education: list[str]
+    languages: list[str]
+
+
+def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
+    source = "\n".join(" ".join(page.casefold().split()) for page in pages)
+    errors = []
+    for index, skill in enumerate(profile.skills):
+        term = " ".join(skill.casefold().split())
+        if not term or not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", source):
+            errors.append(
+                f"skills[{index}] has no literal evidence in the CV. Remove it."
+            )
+
+    for index, job in enumerate(profile.work_history):
+        if job.start and job.end:
+            precision = min(len(job.start), len(job.end))
+            if job.end[:precision] < job.start[:precision]:
+                errors.append(f"work_history[{index}] ends before it starts.")
+
+    # Use a generous upper bound: overlapping jobs can't create extra calendar years.
+    jobs = profile.work_history
+    if (
+        profile.years_of_experience is not None
+        and jobs
+        and all(job.start for job in jobs)
+    ):
+        first = min(int(job.start[:4]) for job in jobs if job.start)
+        last = max(int(job.end[:4]) if job.end else date.today().year for job in jobs)
+        if profile.years_of_experience > last - first + 1:
+            errors.append(
+                "Years of experience exceed the documented work history. Use null if uncertain."
+            )
+    return errors
+
+
+def build_profile(
+    clients: AiClients,
+    pages: list[str],
+    company_id: uuid.UUID,
+    *,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
+) -> AiAnswer[CandidateProfile]:
+    payload = {"cv_pages": pages}
+    for _ in range(3):  # Initial read and at most two corrections.
+        try:
+            answer = ask_ai(
+                clients,
+                MODEL,
+                feature="candidate_profile",
+                prompt=PROMPT,
+                text=json.dumps(payload, ensure_ascii=False),
+                response_model=CandidateProfile,
+                max_output_tokens=max_output_tokens,
+                company_id=company_id,
+            )
+        except AiUnusableAnswer:
+            errors = [
+                "Return all required schema fields with their specified types and no additional fields."
+            ]
+        else:
+            errors = profile_errors(answer.output, pages)
+            if not errors:
+                return answer
+            payload["previous_answer"] = answer.output.model_dump(mode="json")
+        payload["validation_errors"] = errors
+    raise AiUnusableAnswer("The profile still failed validation. " + " ".join(errors))

@@ -1,0 +1,68 @@
+import json
+import uuid
+
+import pytest
+
+from app.ai import client
+from app.ai.candidate_profile import CandidateProfile, build_profile, profile_errors
+from tests.helpers import local_ollama, ollama_reply
+
+PROFILE = {
+    "name": "Alex Example",
+    "contact_email": None,
+    "location": None,
+    "current_title": None,
+    "years_of_experience": None,
+    "skills": ["SQL"],
+    "work_history": [],
+    "education": [],
+    "languages": [],
+}
+
+
+def test_repairs_unsupported_skills_and_uses_only_ollama(
+    fake_ai, fake_ollama, monkeypatch
+):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    requests = fake_ollama(
+        local_ollama(ollama_reply(PROFILE | {"skills": ["Go"]}), ollama_reply(PROFILE))
+    )
+    pages = ["Alex Example. SQL. Works at Google."]
+    assert build_profile(fake_ai, pages, uuid.uuid4()).output.skills == ["SQL"]
+    first, repair = [json.loads(r.content) for r in requests]
+    assert first["model"] == "qwen3.5:latest"
+    assert first["format"]["additionalProperties"] is False
+    assert json.loads(first["messages"][1]["content"]) == {"cv_pages": pages}
+    assert (
+        "no literal evidence"
+        in json.loads(repair["messages"][1]["content"])["validation_errors"][0]
+    )
+
+
+def test_stops_after_two_repairs(fake_ai, fake_ollama, monkeypatch):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    requests = fake_ollama(
+        local_ollama(
+            *(ollama_reply(PROFILE | {"religion": "unrequested"}) for _ in range(3))
+        )
+    )
+    with pytest.raises(client.AiUnusableAnswer, match="still failed validation"):
+        build_profile(fake_ai, ["SQL"], uuid.uuid4())
+    assert len(requests) == 3
+
+
+def test_inconsistent_dates_and_experience_are_flagged():
+    job = {
+        "title": "Engineer",
+        "company": "Example",
+        "start": "2021-08",
+        "end": "2021-02",
+        "summary": None,
+    }
+    profile = CandidateProfile(
+        **(PROFILE | {"years_of_experience": 20, "work_history": [job]})
+    )
+    errors = profile_errors(profile, ["SQL"])
+    assert len(errors) == 2
+    assert "ends before" in errors[0]
+    assert "Years of experience" in errors[1]
