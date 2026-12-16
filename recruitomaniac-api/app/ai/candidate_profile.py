@@ -72,9 +72,12 @@ def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
         and jobs
         and all(job.start for job in jobs)
     ):
-        first = min(int(job.start[:4]) for job in jobs if job.start)
-        last = max(int(job.end[:4]) if job.end else date.today().year for job in jobs)
-        if profile.years_of_experience > last - first + 1:
+        covered_years = set()
+        for job in jobs:
+            first = int(job.start[:4])
+            last = int(job.end[:4]) if job.end else date.today().year
+            covered_years.update(range(first, last + 1))
+        if profile.years_of_experience > len(covered_years):
             errors.append(
                 "Years of experience exceed the documented work history. Use null if uncertain."
             )

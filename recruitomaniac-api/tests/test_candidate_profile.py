@@ -66,3 +66,14 @@ def test_inconsistent_dates_and_experience_are_flagged():
     assert len(errors) == 2
     assert "ends before" in errors[0]
     assert "Years of experience" in errors[1]
+
+
+def test_gaps_and_overlapping_jobs_do_not_add_experience():
+    jobs = [
+        {"start": start, "end": end, "company": None, "title": None, "summary": None}
+        for start, end in [("2010", "2011"), ("2011", "2012"), ("2023", "2024")]
+    ]
+    profile = CandidateProfile(
+        **(PROFILE | {"years_of_experience": 10, "work_history": jobs})
+    )
+    assert any("exceed" in error for error in profile_errors(profile, ["SQL"]))
