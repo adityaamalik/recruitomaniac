@@ -6,6 +6,7 @@ import httpx
 from fastapi import HTTPException
 
 from app.config import settings
+from app.cv_text import extract_cv_text
 
 BUCKET = "recruitomaniac-cvs"
 MAX_PDF_BYTES = 5 * 1024 * 1024
@@ -99,3 +100,9 @@ def open_cv_storage():
         timeout=30,
     ) as client:
         yield CvStorage(client)
+
+
+def read_stored_pages(path: str) -> list[str]:
+    with open_cv_storage() as storage:
+        pdf = storage.download(path)
+    return extract_cv_text(pdf)

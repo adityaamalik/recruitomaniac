@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.accounts import LoggedInUser
-from app.cv_storage import open_cv_storage
-from app.cv_text import CvTextError, extract_cv_text
+from app.cv_storage import open_cv_storage, read_stored_pages
+from app.cv_text import CvTextError
 from app.cv_uploads import store_candidates, validate_pdf
 from app.database import DbSession
 from app.models import Applicant, Candidate, Job, Opening
@@ -151,10 +151,8 @@ def read_cv_text(
     candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
 ) -> dict[str, list[str]]:
     path = company_cv_path(candidate_id, user, db)
-    with open_cv_storage() as storage:
-        pdf = storage.download(path)
     try:
-        pages = extract_cv_text(pdf)
+        pages = read_stored_pages(path)
     except CvTextError as error:
         raise HTTPException(422, str(error)) from None
     response.headers["Cache-Control"] = "private, no-store"

@@ -3,8 +3,7 @@ from contextlib import nullcontext
 
 import pytest
 
-from app import cv_uploads
-from app.routes import applications
+from app import cv_storage, cv_uploads
 from tests.helpers import client, log_in
 from tests.test_applications import submit
 from tests.test_candidate_uploads import FakeStorage, upload
@@ -20,7 +19,7 @@ def storage(monkeypatch, empty_tables):
         return nullcontext(store)
 
     monkeypatch.setattr(cv_uploads, "open_cv_storage", open_store)
-    monkeypatch.setattr(applications, "open_cv_storage", open_store)
+    monkeypatch.setattr(cv_storage, "open_cv_storage", open_store)
     return store
 
 
@@ -59,7 +58,7 @@ def test_access_is_checked_before_opening_storage(storage, monkeypatch):
     result = upload((f"/recruiter/jobs/{job['id']}/candidates", owner), make_pdf(NAME))
     url = f"/recruiter/candidates/{result.json()[0]['id']}/cv/text"
     monkeypatch.setattr(
-        applications,
+        cv_storage,
         "open_cv_storage",
         lambda: pytest.fail("unexpected storage access"),
     )

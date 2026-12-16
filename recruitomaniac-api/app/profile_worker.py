@@ -1,0 +1,104 @@
+"""Run with python -m app.profile_worker alongside the API."""
+
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.ai.candidate_profile import build_profile
+from app.ai.client import AiClients, AiError, get_ai_clients
+from app.cv_storage import read_stored_pages
+from app.cv_text import CvTextError
+from app.database import engine
+from app.models import Candidate
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Claim:
+    id: uuid.UUID
+    company_id: uuid.UUID
+    path: str
+    until: datetime
+
+
+def claim_next() -> Claim | None:
+    with Session(engine) as db, db.begin():
+        row = db.scalar(
+            select(Candidate)
+            .where(
+                Candidate.profile_status == "pending",
+                or_(
+                    Candidate.profile_claim_until.is_(None),
+                    Candidate.profile_claim_until <= func.now(),
+                ),
+            )
+            .order_by(Candidate.created_at, Candidate.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if row is None:
+            return None
+        # Release the DB connection before storage or inference. A crashed worker's
+        # claim expires; its stale result cannot overwrite a later worker's result.
+        until = db.scalar(select(func.now())) + timedelta(hours=1)
+        row.profile_claim_until = until
+        return Claim(row.id, row.company_id, row.storage_path, until)
+
+
+def process_one(clients: AiClients) -> bool:
+    claim = claim_next()
+    if claim is None:
+        return False
+
+    try:
+        pages = read_stored_pages(claim.path)
+        answer = build_profile(clients, pages, claim.company_id)
+        values = {
+            "profile_status": "done",
+            "profile": answer.output.model_dump(mode="json"),
+            "profile_call_id": answer.call_id,
+        }
+    except (CvTextError, AiError) as error:
+        values = {"profile_status": "failed", "profile_error": str(error)}
+    except HTTPException as error:
+        values = {"profile_status": "failed", "profile_error": str(error.detail)}
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        # A provider/protocol error must not strand the rest of the queue or log CV data.
+        logger.error("Unexpected profile read error: %s", type(error).__name__)
+        values = {
+            "profile_status": "failed",
+            "profile_error": "Could not finish reading the CV.",
+        }
+
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(Candidate)
+            .where(
+                Candidate.id == claim.id, Candidate.profile_claim_until == claim.until
+            )
+            .values(profile_claim_until=None, **values)
+        )
+    return True
+
+
+def main():
+    clients = get_ai_clients()
+    while True:
+        try:
+            if not process_one(clients):
+                time.sleep(3)
+        except SQLAlchemyError as error:
+            logger.error("Profile database unavailable: %s", type(error).__name__)
+            time.sleep(10)
+
+
+if __name__ == "__main__":
+    main()
