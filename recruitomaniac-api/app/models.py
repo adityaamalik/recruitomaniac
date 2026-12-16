@@ -9,7 +9,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Numeric,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -42,6 +49,7 @@ class User(Base):
     """A person who logs in to Recruitomaniac, such as a recruiter."""
 
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("id", "company_id", name="uq_users_id_company"),)
 
     # A random ID. It's the "sub" in the user's login token (`CurrentUser.id`).
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -64,6 +72,7 @@ class Job(Base):
     """A job opening: the recruiter's brief and the job description written from it."""
 
     __tablename__ = "jobs"
+    __table_args__ = (UniqueConstraint("id", "company_id", name="uq_jobs_id_company"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     # Jobs belong to a company: everyone in the company can see them.
@@ -96,6 +105,38 @@ class Job(Base):
 
     # Not a column: lets you read `job.created_by` to get the user who saved it.
     created_by: Mapped[User] = relationship()
+
+
+class Candidate(Base):
+    """One CV uploaded by a recruiter for a particular job."""
+
+    __tablename__ = "candidates"
+    # Check the company together with each ID so both the job and the uploader
+    # must belong to the company on the candidate record.
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["job_id", "company_id"],
+            ["jobs.id", "jobs.company_id"],
+            name="fk_candidates_job_company",
+        ),
+        ForeignKeyConstraint(
+            ["uploaded_by_id", "company_id"],
+            ["users.id", "users.company_id"],
+            name="fk_candidates_uploader_company",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id"))
+    job_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    uploaded_by_id: Mapped[uuid.UUID]
+    original_filename: Mapped[str]
+    # Two recruiters may upload files called "CV.pdf". Each gets its own object.
+    storage_path: Mapped[str] = mapped_column(unique=True)
+    status: Mapped[str] = mapped_column(server_default="new")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class AiCall(Base):

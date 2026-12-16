@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import engine, get_db, make_database_url
-from app.models import Company, User
+from app.models import Candidate, Company, Job, User
 
 # Alembic's settings file, in the recruitomaniac-api folder.
 alembic_config = Config(Path(__file__).parent.parent / "alembic.ini")
@@ -40,6 +40,7 @@ def test_migrations_create_the_tables(migrated_database):
     tables = inspect(engine).get_table_names()
     assert "companies" in tables
     assert "users" in tables
+    assert "candidates" in tables
 
 
 def test_models_match_the_migrations(migrated_database):
@@ -101,6 +102,60 @@ def test_two_users_cannot_have_the_same_email(db):
         db.flush()
 
 
+def candidate_for_job(db, domain):
+    """Save a recruiter and a job, then build a candidate ready to insert."""
+    recruiter = User(
+        email=f"recruiter@{domain}", company=Company(name=domain, domain=domain)
+    )
+    db.add(recruiter)
+    db.flush()
+    job = Job(
+        company_id=recruiter.company_id,
+        created_by=recruiter,
+        brief="Designer",
+        description={},
+    )
+    db.add(job)
+    db.flush()
+    return Candidate(
+        job_id=job.id,
+        company_id=job.company_id,
+        uploaded_by_id=recruiter.id,
+        original_filename="CV.pdf",
+        storage_path=f"{job.id}/sample.pdf",
+    )
+
+
+def test_save_candidate_upload(db):
+    candidate = candidate_for_job(db, "acme.example")
+    db.add(candidate)
+    db.flush()
+    db.refresh(candidate)
+
+    assert candidate.original_filename == "CV.pdf"
+    assert candidate.storage_path == f"{candidate.job_id}/sample.pdf"
+    assert candidate.status == "new"
+    assert candidate.created_at.tzinfo is not None
+
+
+@pytest.mark.parametrize(
+    ("field", "constraint"),
+    [
+        ("job_id", "fk_candidates_job_company"),
+        ("uploaded_by_id", "fk_candidates_uploader_company"),
+    ],
+)
+def test_candidate_rejects_cross_company_reference(db, field, constraint):
+    candidate = candidate_for_job(db, "acme.example")
+    other = candidate_for_job(db, "other.example")
+    # Both IDs exist. Change just one to point at the other company's record.
+    setattr(candidate, field, getattr(other, field))
+    db.add(candidate)
+    with pytest.raises(IntegrityError) as error:
+        db.flush()
+    assert error.value.orig.diag.constraint_name == constraint
+
+
 def test_get_db_gives_a_working_session(migrated_database):
     sessions = get_db()
     session = next(sessions)  # what a route receives
@@ -111,6 +166,8 @@ def test_get_db_gives_a_working_session(migrated_database):
 def test_downgrade_removes_the_tables(migrated_database):
     command.downgrade(alembic_config, "base")
     try:
-        assert "companies" not in inspect(engine).get_table_names()
+        tables = inspect(engine).get_table_names()
+        assert "companies" not in tables
+        assert "candidates" not in tables
     finally:
         command.upgrade(alembic_config, "head")  # put them back for other tests
