@@ -65,6 +65,13 @@ def save_uploads(
             )
         )
 
+    return store_candidates(files, candidates, db)
+
+
+def store_candidates(
+    files: list[UploadFile], candidates: list[Candidate], db: Session
+) -> list[UploadedCandidate]:
+    """Commit validated uploads, including any applicant identity in this transaction."""
     attempted = []
     committing = False
     with open_cv_storage() as storage:

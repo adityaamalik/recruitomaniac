@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -115,6 +116,16 @@ class Candidate(Base):
     # must belong to the company on the candidate record.
     __table_args__ = (
         ForeignKeyConstraint(
+            ["opening_id", "job_id"],
+            ["openings.id", "openings.job_id"],
+            name="fk_candidates_opening_job",
+        ),
+        CheckConstraint(
+            "(uploaded_by_id IS NOT NULL AND opening_id IS NULL AND applicant_id IS NULL AND application IS NULL) OR "
+            "(uploaded_by_id IS NULL AND opening_id IS NOT NULL AND applicant_id IS NOT NULL AND application IS NOT NULL)",
+            name="ck_candidates_intake_source",
+        ),
+        ForeignKeyConstraint(
             ["job_id", "company_id"],
             ["jobs.id", "jobs.company_id"],
             name="fk_candidates_job_company",
@@ -129,7 +140,10 @@ class Candidate(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id"))
     job_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    uploaded_by_id: Mapped[uuid.UUID]
+    uploaded_by_id: Mapped[uuid.UUID | None]
+    opening_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    applicant_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("applicants.id"))
+    application: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     original_filename: Mapped[str]
     # Two recruiters may upload files called "CV.pdf". Each gets its own object.
     storage_path: Mapped[str] = mapped_column(unique=True)
@@ -182,6 +196,7 @@ class Opening(Base):
     """A public posting made from a particular version of a saved description."""
 
     __tablename__ = "openings"
+    __table_args__ = (UniqueConstraint("id", "job_id", name="uq_openings_id_job"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), index=True)
@@ -191,3 +206,12 @@ class Opening(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Applicant(Base):
+    """A candidate identity shared across their applications, separate from recruiter login."""
+
+    __tablename__ = "applicants"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(unique=True)
