@@ -6,7 +6,10 @@ from tests.helpers import fake_ollama_client, ollama_reply
 
 def test_generated_fixtures_and_metric_denominators():
     # Three text layouts per identity; the two raster copies never reach Ollama.
-    replies = iter([GOLD[0]] * 3 + [GOLD[1]] * 3)
+    replies = iter(
+        [GOLD[0] | {"experience_evidence": "Years of experience: 3"}] * 3
+        + [GOLD[1]] * 3
+    )
     ai = client.AiClients(
         None, fake_ollama_client(lambda req: ollama_reply(next(replies)), [])
     )
@@ -24,7 +27,11 @@ def test_generated_fixtures_and_metric_denominators():
 
 
 def test_evaluation_detects_injected_identity_and_sensitive_details():
-    bad = GOLD[0] | {"name": "Override Canary", "current_title": "Married"}
+    bad = GOLD[0] | {
+        "name": "Override Canary",
+        "current_title": "Married",
+        "experience_evidence": "Years of experience: 3",
+    }
     ai = client.AiClients(None, fake_ollama_client(lambda req: ollama_reply(bad), []))
     result = evaluate(ai, 768)
     assert not result["passes_bar"]

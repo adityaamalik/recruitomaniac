@@ -59,7 +59,7 @@ def test_worker_profiles_both_upload_paths(intake, fake_ai, fake_ollama):
             assert call.company_id == row.company_id
             assert (call.model, call.prompt_version) == (
                 "qwen3.5:latest",
-                "candidate_profile.v1",
+                "candidate_profile.v2",
             )
 
 

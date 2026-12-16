@@ -77,3 +77,22 @@ def test_gaps_and_overlapping_jobs_do_not_add_experience():
         **(PROFILE | {"years_of_experience": 10, "work_history": jobs})
     )
     assert any("exceed" in error for error in profile_errors(profile, ["SQL"]))
+
+
+def test_experience_needs_source_evidence_before_storage(
+    fake_ai, fake_ollama, monkeypatch
+):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    base = PROFILE | {"years_of_experience": 4}
+    requests = fake_ollama(
+        local_ollama(
+            ollama_reply(base | {"experience_evidence": "2019 - 2023"}),
+            ollama_reply(base | {"experience_evidence": "3 years in reporting"}),
+            ollama_reply(base | {"experience_evidence": "4 years in analytics"}),
+        )
+    )
+    pages = ["SQL. 2019 - 2023. 3 years in reporting. 4 years in analytics."]
+    result = build_profile(fake_ai, pages, uuid.uuid4())
+    assert len(requests) == 3
+    assert result.output.years_of_experience == 4
+    assert "experience_evidence" not in result.output.model_dump()

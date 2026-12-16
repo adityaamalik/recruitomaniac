@@ -17,7 +17,7 @@ from app.ai.client import (
     load_prompt,
 )
 
-PROMPT = load_prompt("candidate_profile", version=1)
+PROMPT = load_prompt("candidate_profile", version=2)
 MODEL = AiModel("ollama", "qwen3.5:latest")
 MAX_OUTPUT_TOKENS = 2048
 
@@ -47,6 +47,48 @@ class CandidateProfile(ProfileFields):
     work_history: list[Employment]
     education: list[str]
     languages: list[str]
+
+
+class ProfileProposal(CandidateProfile):
+    # Used during verification only. The stored profile omits the source quote.
+    experience_evidence: str | None = None
+
+
+def experience_is_supported(proposal: ProfileProposal, pages: list[str]) -> bool:
+    if proposal.years_of_experience is None:
+        return True
+    quote = " ".join((proposal.experience_evidence or "").casefold().split())
+    if not quote or not any(
+        quote in " ".join(page.casefold().split()) for page in pages
+    ):
+        return False
+    # Date ranges alone are insufficient evidence. Require some descriptive text.
+    if not any(char.isalpha() for char in quote):
+        return False
+    numbers = re.findall(r"(?<!\w)\d+(?:[.,]\d+)?(?!\w)", quote)
+    if numbers:
+        return any(
+            float(n.replace(",", ".")) == proposal.years_of_experience for n in numbers
+        )
+    words = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+    ]
+    return any(
+        proposal.years_of_experience == value and word in quote.split()
+        for value, word in enumerate(words)
+    )
 
 
 def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
@@ -100,7 +142,7 @@ def build_profile(
                 feature="candidate_profile",
                 prompt=PROMPT,
                 text=json.dumps(payload, ensure_ascii=False),
-                response_model=CandidateProfile,
+                response_model=ProfileProposal,
                 max_output_tokens=max_output_tokens,
                 company_id=company_id,
             )
@@ -110,8 +152,15 @@ def build_profile(
             ]
         else:
             errors = profile_errors(answer.output, pages)
+            if not experience_is_supported(answer.output, pages):
+                errors.append(
+                    "Experience needs an explicit total quoted from the CV. Otherwise set it to null."
+                )
             if not errors:
-                return answer
+                profile = CandidateProfile.model_validate(
+                    answer.output.model_dump(exclude={"experience_evidence"})
+                )
+                return AiAnswer(profile, answer.call_id)
             payload["previous_answer"] = answer.output.model_dump(mode="json")
         payload["validation_errors"] = errors
     raise AiUnusableAnswer("The profile still failed validation. " + " ".join(errors))
