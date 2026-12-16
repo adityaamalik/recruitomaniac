@@ -53,6 +53,24 @@ class CvStorage:
             "DELETE", f"object/{BUCKET}", json={"prefixes": paths}
         ).raise_for_status()
 
+    def download(self, path: str) -> bytes:
+        try:
+            with self.client.stream(
+                "GET", f"object/authenticated/{BUCKET}/{path}"
+            ) as response:
+                response.raise_for_status()
+                data = bytearray()
+                for chunk in response.iter_bytes(chunk_size=64 * 1024):
+                    # Check actual bytes even when Storage omits Content-Length.
+                    if len(data) + len(chunk) > MAX_PDF_BYTES:
+                        raise HTTPException(413, "The stored CV exceeds 5 MB.")
+                    data.extend(chunk)
+                return bytes(data)
+        except httpx.HTTPError:
+            raise HTTPException(
+                503, "Could not download the stored CV. Please try again."
+            ) from None
+
     def signed_cv_url(self, path: str) -> str:
         object_url = f"object/sign/{BUCKET}/{path}"
         try:
