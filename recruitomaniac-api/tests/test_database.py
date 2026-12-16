@@ -171,3 +171,14 @@ def test_downgrade_removes_the_tables(migrated_database):
         assert "candidates" not in tables
     finally:
         command.upgrade(alembic_config, "head")  # put them back for other tests
+
+
+def test_candidate_starts_pending_and_needs_a_profile_to_be_done(db):
+    candidate = candidate_for_job(db, "demo.example")
+    db.add(candidate)
+    db.flush()
+    assert candidate.profile_status == "pending"
+    assert candidate.profile is None and candidate.profile_claim_until is None
+    candidate.profile_status = "done"
+    with pytest.raises(IntegrityError, match="ck_candidates_profile_state"):
+        db.flush()

@@ -14,9 +14,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Numeric,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -115,6 +117,18 @@ class Candidate(Base):
     # Check the company together with each ID so both the job and the uploader
     # must belong to the company on the candidate record.
     __table_args__ = (
+        CheckConstraint(
+            "(profile_status = 'pending' AND profile IS NULL AND profile_error IS NULL AND profile_call_id IS NULL) OR "
+            "(profile_status = 'done' AND profile IS NOT NULL AND profile_call_id IS NOT NULL AND profile_error IS NULL AND profile_claim_until IS NULL) OR "
+            "(profile_status = 'failed' AND profile_error IS NOT NULL AND profile IS NULL AND profile_call_id IS NULL AND profile_claim_until IS NULL)",
+            name="ck_candidates_profile_state",
+        ),
+        Index(
+            "ix_candidates_pending_profiles",
+            "created_at",
+            "id",
+            postgresql_where=text("profile_status = 'pending'"),
+        ),
         ForeignKeyConstraint(
             ["opening_id", "job_id"],
             ["openings.id", "openings.job_id"],
@@ -148,6 +162,13 @@ class Candidate(Base):
     # Two recruiters may upload files called "CV.pdf". Each gets its own object.
     storage_path: Mapped[str] = mapped_column(unique=True)
     status: Mapped[str] = mapped_column(server_default="new")
+    profile_status: Mapped[str] = mapped_column(server_default="pending")
+    profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    profile_call_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ai_calls.id"))
+    profile_error: Mapped[str | None]
+    profile_claim_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
