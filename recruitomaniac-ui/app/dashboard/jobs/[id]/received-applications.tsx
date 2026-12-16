@@ -1,5 +1,6 @@
 "use client";
 
+import { CandidateProfile } from "./candidate-profile";
 import { CvLink } from "./cv-link";
 import { useState } from "react";
 import { FormMessage } from "../../../_components/ui";
@@ -62,6 +63,7 @@ export function ReceivedApplications({ openingId }: { openingId: string }) {
             candidateId={app.candidate_id}
             filename={app.original_filename}
           />
+          <CandidateProfile candidateId={app.candidate_id} />
           {Object.entries(app.answers).map(([key, answer]) => (
             <p key={key}>
               {questionLabels[key as Question]} · {answer}

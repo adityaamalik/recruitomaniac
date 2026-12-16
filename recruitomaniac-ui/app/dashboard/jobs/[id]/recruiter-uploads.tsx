@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FormMessage, LoginExpiredMessage } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import { formatDate } from "../../../_lib/job-description";
+import { CandidateProfile } from "./candidate-profile";
 import { CvLink } from "./cv-link";
 
 type UploadedCv = { id: string; original_filename: string; created_at: string };
@@ -136,6 +137,7 @@ export function RecruiterUploads({ jobId }: { jobId: string }) {
               <span className="text-sm text-(--subtle)">
                 {formatDate(cv.created_at)}
               </span>
+              <CandidateProfile candidateId={cv.id} />
             </li>
           ))}
         </ul>
