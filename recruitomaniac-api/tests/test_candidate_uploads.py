@@ -41,6 +41,9 @@ class FakeStorage:
     def upload(self, path, data):
         self.objects[path] = data
 
+    def download(self, path):
+        return self.objects[path]
+
     def remove(self, paths):
         for path in paths:
             self.objects.pop(path, None)

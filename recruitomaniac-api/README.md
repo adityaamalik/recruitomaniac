@@ -155,6 +155,8 @@ Send a signed-in recruiter's bearer token to `POST /recruiter/jobs/{job_id}/cand
 
 Use `GET /recruiter/jobs/{job_id}/candidates` to list the company's recruiter uploads for this job, newest first. Public applications appear under their opening. Both lists use the same private CV viewer.
 
+Recruiters can read the stored PDF's text on demand with `GET /recruiter/candidates/{candidate_id}/cv/text` and their bearer token. Use the candidate ID returned by a recruiter upload or the `candidate_id` from an opening's application list. The API returns `{"pages": ["Page one", "", "Page three"]}` in PDF order. Empty entries preserve the page numbers of image-only or blank pages. An unreadable PDF (including an entirely image-only document) returns `422`. Storage failures return `503`. The API processes the bytes in memory and marks the response private and non-cacheable.
+
 ## Database
 
 The API stores its data in PostgreSQL, hosted by Supabase. It uses:
