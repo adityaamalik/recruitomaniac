@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app import cv_uploads
 from app.database import engine
 from app.models import Applicant, Candidate
+from app.routes import applications
 from tests.helpers import client, log_in
 from tests.test_candidate_uploads import FakeStorage, pdf
 from tests.test_openings import publish, ready_job
@@ -87,3 +88,40 @@ def test_invalid_or_closed_application_leaves_no_account_or_file(store):
     assert store.objects == {}
     with Session(engine) as db:
         assert db.scalars(select(Applicant)).all() == []
+
+
+def test_open_received_cv_after_closing_job(store, monkeypatch):
+    owner = log_in("owner@acme.de")
+    other = log_in("owner@other.de")
+    opening = opening_for(owner)
+    submission = uuid.uuid4()
+    assert submit(opening, submission).status_code == 204
+    client.post(f"/recruiter/openings/{opening}/close", headers=owner)
+    listing = client.get(
+        f"/recruiter/openings/{opening}/applications", headers=owner
+    ).json()
+    assert listing[0]["candidate_id"] == str(submission)
+    assert listing[0]["original_filename"] == "example.pdf"
+    assert "url" not in listing[0] and "storage_path" not in listing[0]
+
+    signed_paths = []
+
+    class Signer:
+        def signed_cv_url(self, path):
+            signed_paths.append(path)
+            return "https://storage.example/temporary-link"
+
+    monkeypatch.setattr(applications, "open_cv_storage", lambda: nullcontext(Signer()))
+    url = f"/recruiter/candidates/{submission}/cv"
+    assert client.get(url).status_code == 401
+    denied = client.get(url, headers=other)
+    missing = client.get(f"/recruiter/candidates/{uuid.uuid4()}/cv", headers=owner)
+    assert denied.status_code == missing.status_code == 404
+    assert denied.json() == missing.json()
+    assert signed_paths == []
+
+    response = client.get(url, headers=owner)
+    assert response.status_code == 200
+    assert response.json() == {"url": "https://storage.example/temporary-link"}
+    assert "no-store" in response.headers["cache-control"]
+    assert signed_paths == list(store.objects)

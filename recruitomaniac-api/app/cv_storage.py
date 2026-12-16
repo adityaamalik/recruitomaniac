@@ -53,6 +53,23 @@ class CvStorage:
             "DELETE", f"object/{BUCKET}", json={"prefixes": paths}
         ).raise_for_status()
 
+    def signed_cv_url(self, path: str) -> str:
+        object_url = f"object/sign/{BUCKET}/{path}"
+        try:
+            response = self.client.post(object_url, json={"expiresIn": 300})
+            response.raise_for_status()
+            signed = response.json()["signedURL"]
+            # Supabase returns a path relative to its /storage/v1 endpoint.
+            if not isinstance(signed, str) or not signed.startswith(
+                f"/{object_url}?token="
+            ):
+                raise ValueError("Unexpected signed object path")
+            return str(self.client.base_url.join(signed[1:]))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise HTTPException(
+                503, "Could not open the stored CV. Please try again."
+            ) from None
+
 
 @contextmanager
 def open_cv_storage():
