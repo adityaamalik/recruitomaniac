@@ -30,3 +30,8 @@ export type ApplicationDetails = {
   country: string;
   answers: Partial<Record<Question, string>>;
 };
+
+export type ReceivedApplication = ApplicationDetails & {
+  candidate_id: string;
+  original_filename: string;
+};
