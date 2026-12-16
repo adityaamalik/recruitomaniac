@@ -153,6 +153,8 @@ Set `SUPABASE_URL` to the project URL for the API's database and `SUPABASE_SECRE
 
 Send a signed-in recruiter's bearer token to `POST /recruiter/jobs/{job_id}/candidates` with one multipart `files` field per PDF. Use made-up CVs with the demo login. The API validates the whole batch and accepts up to 5,242,880 bytes per file. A successful response (`201`) lists each candidate's ID, original filename, status, and creation time in upload order. A different company's job returns `404`, an oversized file returns `413`, and an invalid PDF returns `422`.
 
+Use `GET /recruiter/jobs/{job_id}/candidates` to list the company's recruiter uploads for this job, newest first. Public applications appear under their opening. Both lists use the same private CV viewer.
+
 ## Database
 
 The API stores its data in PostgreSQL, hosted by Supabase. It uses:

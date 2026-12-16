@@ -136,3 +136,22 @@ def test_failed_batch_cleans_up_rows_and_objects(job, storage, monkeypatch, fail
     assert storage.objects == {}
     with Session(engine) as db:
         assert db.scalars(select(Candidate)).all() == []
+
+
+def test_list_uploads_by_job_newest_first(job, storage):
+    url, headers = job
+    colleague = log_in("max@acme.de")
+    assert client.get(url, headers=colleague).json() == []
+    first = upload(job, pdf()).json()[0]
+    second = upload((url, colleague), pdf()).json()[0]
+    other_job = save_job(headers).json()["id"]
+    assert (
+        upload((f"/recruiter/jobs/{other_job}/candidates", headers), pdf()).status_code
+        == 201
+    )
+    assert client.get(url, headers=colleague).json() == [second, first]
+    assert client.get(url).status_code == 401
+    foreign = client.get(url, headers=log_in("sam@other.de"))
+    missing = client.get(f"/recruiter/jobs/{uuid.uuid4()}/candidates", headers=headers)
+    assert foreign.status_code == missing.status_code == 404
+    assert foreign.json() == missing.json()

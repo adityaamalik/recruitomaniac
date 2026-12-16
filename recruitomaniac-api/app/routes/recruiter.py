@@ -17,7 +17,7 @@ from app.ai.job_description import (
 )
 from app.cv_uploads import UploadedCandidate, save_uploads
 from app.database import DbSession
-from app.models import AiCall, Job
+from app.models import AiCall, Candidate, Job
 from app.security import get_current_user
 
 # Routes used by recruiters, such as managing jobs and candidates.
@@ -210,6 +210,23 @@ def list_jobs(user: LoggedInUser, db: DbSession) -> list[JobSummary]:
 @router.get("/jobs/{job_id}")
 def get_job(job_id: uuid.UUID, user: LoggedInUser, db: DbSession) -> JobOut:
     return job_out(find_company_job(db, job_id, user.company_id))
+
+
+@router.get("/jobs/{job_id}/candidates")
+def list_uploaded_candidates(
+    job_id: uuid.UUID, user: LoggedInUser, db: DbSession
+) -> list[UploadedCandidate]:
+    job = find_company_job(db, job_id, user.company_id)
+    rows = db.scalars(
+        select(Candidate)
+        .where(
+            Candidate.job_id == job.id,
+            # Public applications are listed on the opening they were submitted to.
+            Candidate.uploaded_by_id.is_not(None),
+        )
+        .order_by(Candidate.created_at.desc(), Candidate.id.desc())
+    )
+    return [UploadedCandidate.model_validate(row, from_attributes=True) for row in rows]
 
 
 @router.post("/jobs/{job_id}/candidates", status_code=status.HTTP_201_CREATED)

@@ -15,6 +15,7 @@ Recruiters can turn a short brief into a reviewed job description, publish an op
 3. Save the description as a draft on the company dashboard. You and your colleagues can edit it, confirm estimates, and mark it ready. The API detects edits based on an outdated version so one recruiter cannot silently overwrite another's changes.
 4. From a ready description, choose **Create a job with this description**, select any extra questions, and publish. Each opening keeps a copy of the description as published. You can also copy the description for an external job board.
 5. Candidates browse **Open jobs** at `/jobs` across all companies. Applying takes a name, email, phone, current city and country, answers to the selected questions, and a PDF CV of up to 5 MB. The first submission creates a candidate identity automatically. Recruiters can view applications and close the opening from the description page.
+6. On any saved description, recruiters can pick or drop PDF CVs (5 MB each), see their company’s uploads for that job, and open a CV in a new tab.
 
 The public site includes home, about, pricing, how-it-works, and contact pages. The contact form is a UI prototype.
 
@@ -71,7 +72,7 @@ Each `.env.example` explains where to find the values.
 
 ## Roadmap
 
-- **Candidate intake.** Recruiters will be able to upload CVs to a job and generate candidate profiles from them. [CV uploads #24](https://github.com/adityaamalik/recruitomaniac/issues/24) · [CV parsing #25](https://github.com/adityaamalik/recruitomaniac/issues/25)
+- **Candidate profiles.** Extract text from uploaded CVs and build structured candidate profiles. [CV parsing #25](https://github.com/adityaamalik/recruitomaniac/issues/25)
 - **Candidate review.** Match candidates to a role, let recruiters review them and update their status, and delete candidate data on request or after a retention period. [Matching #26](https://github.com/adityaamalik/recruitomaniac/issues/26) · [Review and status #27](https://github.com/adityaamalik/recruitomaniac/issues/27) · [Data retention #28](https://github.com/adityaamalik/recruitomaniac/issues/28)
 - **AI evaluation and budgets.** Measure model quality and cost, publish evaluation results, and give each company a usage page and monthly AI budget. [Evaluations #30](https://github.com/adityaamalik/recruitomaniac/issues/30) · [Usage and budgets #31](https://github.com/adityaamalik/recruitomaniac/issues/31)
 
