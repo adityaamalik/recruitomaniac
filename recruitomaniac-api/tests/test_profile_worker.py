@@ -97,3 +97,49 @@ def test_abandoned_claim_is_recovered_and_stale_result_discarded(
         assert (
             row.profile_status == "pending" and row.profile_claim_until == second.until
         )
+
+
+def test_recruiter_can_retry_and_inspect_only_company_profiles(
+    intake, fake_ai, fake_ollama
+):
+    from tests.helpers import client, ollama_error
+
+    id_ = recruiter_upload(intake, make_pdf(SKILLS))
+    url = f"/recruiter/candidates/{id_}/profile"
+    colleague = log_in("colleague@acme.de")
+    foreign = log_in("owner@other.de")
+    for method, suffix in [(client.get, ""), (client.post, "/retry")]:
+        assert method(url + suffix).status_code == 401
+        assert method(url + suffix, headers=foreign).status_code == 404
+        assert (
+            method(
+                f"/recruiter/candidates/{uuid.uuid4()}/profile" + suffix,
+                headers=colleague,
+            ).status_code
+            == 404
+        )
+
+    requests = fake_ollama(local_ollama(ollama_error(404), ollama_reply(PROFILE)))
+    assert client.get(url, headers=colleague).json()["profile_status"] == "pending"
+    profile_worker.process_one(fake_ai)
+    failed = client.get(url, headers=colleague).json()
+    assert failed["profile_status"] == "failed" and failed["profile_error"]
+    assert client.post(url + "/retry", headers=foreign).status_code == 404
+    for _ in range(2):
+        pending = client.post(url + "/retry", headers=colleague).json()
+        assert pending == {
+            "profile_status": "pending",
+            "profile_error": None,
+            "profile": None,
+        }
+    profile_worker.process_one(fake_ai)
+    response = client.get(url, headers=colleague)
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == {
+        "profile_status": "done",
+        "profile_error": None,
+        "profile": PROFILE,
+    }
+    assert client.post(url + "/retry", headers=colleague).json() == response.json()
+    assert not profile_worker.process_one(fake_ai)
+    assert len(requests) == 2
