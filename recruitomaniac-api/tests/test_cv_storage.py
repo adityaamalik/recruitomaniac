@@ -58,3 +58,42 @@ def test_public_bucket_is_refused():
         pytest.raises(HTTPException, match="private bucket"),
     ):
         CvStorage(client).ensure_private_bucket()
+
+
+def test_sign_existing_private_object_for_five_minutes():
+    path = "company/job/candidate.pdf"
+    route = f"/object/sign/{BUCKET}/{path}"
+
+    def handle(request):
+        assert request.method == "POST"
+        assert request.url.path == f"/storage/v1{route}"
+        assert json.loads(request.content) == {"expiresIn": 300}
+        return httpx.Response(200, json={"signedURL": f"{route}?token=test"})
+
+    with httpx.Client(
+        base_url="https://storage.test/storage/v1/",
+        transport=httpx.MockTransport(handle),
+    ) as client:
+        assert (
+            CvStorage(client).signed_cv_url(path)
+            == f"https://storage.test/storage/v1{route}?token=test"
+        )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(400, json={"message": "Object not found"}),
+        httpx.Response(200, json={"signedURL": "https://other.example/file"}),
+    ],
+)
+def test_signing_failure_returns_a_safe_error(reply):
+    with (
+        httpx.Client(
+            base_url="https://storage.test/storage/v1/",
+            transport=httpx.MockTransport(lambda request: reply),
+        ) as client,
+        pytest.raises(HTTPException) as error,
+    ):
+        CvStorage(client).signed_cv_url("company/job/candidate.pdf")
+    assert error.value.status_code == 503

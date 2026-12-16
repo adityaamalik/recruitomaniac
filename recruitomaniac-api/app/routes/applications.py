@@ -3,12 +3,13 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints, ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.accounts import LoggedInUser
+from app.cv_storage import open_cv_storage
 from app.cv_uploads import store_candidates, validate_pdf
 from app.database import DbSession
 from app.models import Applicant, Candidate, Job, Opening
@@ -101,15 +102,39 @@ def apply(
     store_candidates([cv], [candidate], db)
 
 
+class ReceivedApplication(Application):
+    candidate_id: uuid.UUID
+    original_filename: str
+
+
 @router.get("/recruiter/openings/{opening_id}/applications")
 def received(
     opening_id: uuid.UUID, user: LoggedInUser, db: DbSession
-) -> list[Application]:
+) -> list[ReceivedApplication]:
     company_opening(db, opening_id, user.company_id)
-    return list(
-        db.scalars(
-            select(Candidate.application)
-            .where(Candidate.opening_id == opening_id)
-            .order_by(Candidate.created_at.desc())
+    rows = db.execute(
+        select(Candidate.id, Candidate.original_filename, Candidate.application)
+        .where(Candidate.opening_id == opening_id)
+        .order_by(Candidate.created_at.desc())
+    )
+    return [
+        ReceivedApplication(candidate_id=id_, original_filename=name, **application)
+        for id_, name, application in rows
+    ]
+
+
+@router.get("/recruiter/candidates/{candidate_id}/cv")
+def view_cv(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+) -> dict[str, str]:
+    path = db.scalar(
+        select(Candidate.storage_path).where(
+            Candidate.id == candidate_id, Candidate.company_id == user.company_id
         )
     )
+    if path is None:
+        raise HTTPException(404, "CV not found.")
+    # The link is a temporary credential. Mint it only after checking ownership.
+    response.headers["Cache-Control"] = "private, no-store"
+    with open_cv_storage() as storage:
+        return {"url": storage.signed_cv_url(path)}
