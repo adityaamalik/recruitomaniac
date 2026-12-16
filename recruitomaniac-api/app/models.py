@@ -176,3 +176,18 @@ class AiCall(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Opening(Base):
+    """A public posting made from a particular version of a saved description."""
+
+    __tablename__ = "openings"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), index=True)
+    description: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    questions: Mapped[list[str]] = mapped_column(JSONB)
+    is_open: Mapped[bool] = mapped_column(server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
