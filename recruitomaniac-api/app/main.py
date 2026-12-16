@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 
 from app.ai.client import AiError
 from app.config import settings
-from app.routes import ai, auth, recruiter
+from app.routes import ai, auth, openings, recruiter
 
 # `app` is our server. Every URL (route) we create is attached to it.
 app = FastAPI(title="Recruitomaniac API")
@@ -36,6 +36,7 @@ def ai_error(request: Request, error: AiError) -> JSONResponse:
 # Add the routes from each file in app/routes/.
 app.include_router(ai.router)
 app.include_router(auth.router)
+app.include_router(openings.router)
 app.include_router(recruiter.router)
 
 

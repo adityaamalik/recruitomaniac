@@ -72,7 +72,7 @@ def empty_tables(migrated_database):
     yield
     with engine.begin() as connection:
         connection.execute(
-            text("TRUNCATE candidates, ai_calls, jobs, users, companies")
+            text("TRUNCATE openings, candidates, ai_calls, jobs, users, companies")
         )
 
 
