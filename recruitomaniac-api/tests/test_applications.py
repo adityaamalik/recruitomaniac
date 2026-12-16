@@ -70,6 +70,25 @@ def test_reuse_identity_across_companies_without_sharing_submissions(store):
     assert [row["city"] for row in client.get(url, headers=acme).json()] == ["Berlin"]
 
 
+def test_public_application_stays_in_its_opening_list(store):
+    owner = log_in("max@acme.de")
+    job = ready_job(owner)
+    opening = publish(owner, job, ["willing_to_relocate"]).json()["id"]
+    assert submit(opening).status_code == 204
+    assert (
+        len(
+            client.get(
+                f"/recruiter/openings/{opening}/applications", headers=owner
+            ).json()
+        )
+        == 1
+    )
+    assert (
+        client.get(f"/recruiter/jobs/{job['id']}/candidates", headers=owner).json()
+        == []
+    )
+
+
 def test_invalid_or_closed_application_leaves_no_account_or_file(store):
     owner = log_in("max@acme.de")
     opening = opening_for(owner)
