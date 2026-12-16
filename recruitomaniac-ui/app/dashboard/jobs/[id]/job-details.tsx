@@ -12,6 +12,7 @@ import { apiFetch } from "../../../_lib/api";
 import { formatDate, type Job, type JobStatus } from "../../../_lib/job-description";
 import { JobDescriptionView } from "../job-description-view";
 import { StatusBadge } from "../status-badge";
+import { OpeningManager } from "./opening-manager";
 import { JobEditForm } from "./job-edit-form";
 
 /** Loads one saved job and shows it. The recruiter can edit it and mark it ready. */
@@ -151,6 +152,8 @@ export function JobDetails({ id }: { id: string }) {
           <JobDescriptionView job={job.description} />
         )}
       </div>
+
+      {!isEditing && <OpeningManager jobId={id} ready={job.status === "ready"} />}
 
       {/* <details> can be opened and closed without any JavaScript. */}
       <details className="mt-6 rounded-2xl border border-(--line) bg-white px-6 py-4">
