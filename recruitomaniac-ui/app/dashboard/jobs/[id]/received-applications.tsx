@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { CvLink } from "./cv-link";
 import { useState } from "react";
 import { FormMessage } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
@@ -58,16 +58,10 @@ export function ReceivedApplications({ openingId }: { openingId: string }) {
           <p>
             {app.email} · {app.phone}
           </p>
-          <Link
-            href={`/dashboard/candidates/${app.candidate_id}/cv`}
-            target="_blank"
-            rel="noopener noreferrer"
-            prefetch={false}
-            className="font-semibold underline"
-          >
-            View CV · {app.original_filename}
-            <span className="sr-only"> (opens in a new tab)</span>
-          </Link>
+          <CvLink
+            candidateId={app.candidate_id}
+            filename={app.original_filename}
+          />
           {Object.entries(app.answers).map(([key, answer]) => (
             <p key={key}>
               {questionLabels[key as Question]} · {answer}

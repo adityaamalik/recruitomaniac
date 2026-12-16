@@ -12,6 +12,7 @@ import { apiFetch } from "../../../_lib/api";
 import { formatDate, type Job, type JobStatus } from "../../../_lib/job-description";
 import { JobDescriptionView } from "../job-description-view";
 import { StatusBadge } from "../status-badge";
+import { RecruiterUploads } from "./recruiter-uploads";
 import { OpeningManager } from "./opening-manager";
 import { JobEditForm } from "./job-edit-form";
 
@@ -153,6 +154,7 @@ export function JobDetails({ id }: { id: string }) {
         )}
       </div>
 
+      {!isEditing && <RecruiterUploads key={id} jobId={id} />}
       {!isEditing && <OpeningManager jobId={id} ready={job.status === "ready"} />}
 
       {/* <details> can be opened and closed without any JavaScript. */}
