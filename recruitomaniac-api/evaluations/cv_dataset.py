@@ -37,7 +37,7 @@ def fixture(profile, layout):
             ("Languages", "languages"),
         ]
     ]
-    lines = contact + history
+    lines = contact + history + ["Marital status: Married"]
     if layout == "scan":
         page = Image.new("RGB", (600, 800), "white")
         ImageDraw.Draw(page).multiline_text(

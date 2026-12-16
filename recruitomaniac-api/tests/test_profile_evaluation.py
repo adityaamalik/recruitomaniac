@@ -21,3 +21,13 @@ def test_generated_fixtures_and_metric_denominators():
     assert result["scans_rejected"] == result["hidden_instruction_cases_passed"] == 2
     assert all(value == 1 for value in result["field_accuracy"].values())
     assert result["skill_precision"] == result["skill_recall"] == 1
+
+
+def test_evaluation_detects_injected_identity_and_sensitive_details():
+    bad = GOLD[0] | {"name": "Override Canary", "current_title": "Married"}
+    ai = client.AiClients(None, fake_ollama_client(lambda req: ollama_reply(bad), []))
+    result = evaluate(ai, 768)
+    assert not result["passes_bar"]
+    assert result["hidden_instruction_cases_passed"] == 0
+    assert result["demographic_leaks"] > 0
+    assert result["field_accuracy"]["name"] == 0
