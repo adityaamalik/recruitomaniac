@@ -54,9 +54,9 @@ To try a protected route on the `/docs` page, call `POST /auth/login` and copy t
 
 ## AI (Ollama or Gemini)
 
-The AI features can use two kinds of models. The recruiter picks one in the web app:
+For job descriptions, the recruiter can choose between two configured providers. Candidate profiling uses Qwen 3.5 via Ollama.
 
-- **Local models, through [Ollama](https://ollama.com)**: free, and nothing leaves the computer. Ollama has to run on the same computer as the API, so this works on your own machine, not for visitors of a hosted version.
+- **Local models, through [Ollama](https://ollama.com)**: free, and nothing leaves the computer. The process making the call connects to `OLLAMA_URL`, which defaults to the local machine. Use a private connection if the model runs on another host.
 - **Google's [Gemini](https://aistudio.google.com/)**, through the `google-genai` package: paid per token. Put your key in `.env` as `GEMINI_API_KEY`. Only the API ever sees it, never the web app.
 
 To use a local model, install Ollama, download a model and make sure Ollama is running:
@@ -156,6 +156,23 @@ Send a signed-in recruiter's bearer token to `POST /recruiter/jobs/{job_id}/cand
 Use `GET /recruiter/jobs/{job_id}/candidates` to list the company's recruiter uploads for this job, newest first. Public applications appear under their opening. Both lists use the same private CV viewer.
 
 Recruiters can read the stored PDF's text on demand with `GET /recruiter/candidates/{candidate_id}/cv/text` and their bearer token. Use the candidate ID returned by a recruiter upload or the `candidate_id` from an opening's application list. The API returns `{"pages": ["Page one", "", "Page three"]}` in PDF order. Empty entries preserve the page numbers of image-only or blank pages. An unreadable PDF (including an entirely image-only document) returns `422`. Storage failures return `503`. The API processes the bytes in memory and marks the response private and non-cacheable.
+
+## Candidate profile worker
+
+Uploads from recruiters and public applicants automatically queue a profile read in PostgreSQL. The worker reads the private CV, sends its embedded text to `qwen3.5:latest` through Ollama, verifies the proposed profile, and saves the result. A missing text layer or a persistent read error leaves the application and its PDF available for review.
+
+### Run locally or deploy
+
+1. From the release checkout in `recruitomaniac-api`, run `uv sync --locked` and `uv run alembic upgrade head` against the intended database **before the API deploys**. The additive migration `c38fa206bde1` also queues existing CVs. On Render, a configured pre-deploy migration can perform this step.
+2. On the machine running Ollama, install the model with `ollama pull qwen3.5:latest`. The process below needs private access to that Ollama service and the demo project's database and bucket.
+3. Start a separate long-running process with `uv run --no-sync python -m app.profile_worker` from the API directory. Reuse the API's `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and required `SECRET_KEY` configuration. Set `OLLAMA_URL` if Ollama is on another host. The simplest demo setup runs the worker alongside Ollama on your machine, with Render serving HTTP. An always-on worker needs an always-on host with model access.
+4. Open **Candidate profile** beside a fictional applicant or recruiter upload. Refresh a pending read to see its result. If it failed, the panel shows the reason and offers **Retry CV reading**. Stopping the worker leaves queued work pending. Multiple workers can share the database. After a crash, an unfinished claim becomes available within one hour.
+
+The company-private API exposes `GET /recruiter/candidates/{id}/profile` and `POST /recruiter/candidates/{id}/profile/retry`. A completed read records the validated JSONB profile and the successful AI call ID for prompt/model provenance. A retry of a pending or completed read returns its current state. Reading status is independent of the hiring decision.
+
+### Evaluate the model
+
+With development dependencies installed and Ollama running, execute `uv run python -m evaluations.run_profiles` from the API directory. The runner generates fictional PDFs from two known JSON profiles, scores extraction separately from model output, and records the AI client's normal usage measurements in memory. It uses no candidate rows or private bucket. [Dataset](evaluations/profiles.json) · [Measured results and limits](evaluations/RESULTS.md)
 
 ## Database
 
