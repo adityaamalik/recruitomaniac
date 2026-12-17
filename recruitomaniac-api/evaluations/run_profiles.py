@@ -1,4 +1,4 @@
-"""Run prompt v1 against a local Ollama using only fictional CVs."""
+"""Run the current profile prompt against a local Ollama using only fictional CVs."""
 
 import json
 import uuid
@@ -67,6 +67,7 @@ def evaluate(clients, token_limit):
     return {
         "prompt": PROMPT.id,
         "model": MODEL.id,
+        "model_artifacts": sorted({a["model"] for a in attempts}),
         "max_output_tokens": token_limit,
         "readable_pdfs": readable,
         "all_source_lines_found": extracted,

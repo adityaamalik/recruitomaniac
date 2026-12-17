@@ -29,7 +29,7 @@ def test_repairs_unsupported_skills_and_uses_only_ollama(
     )
     pages = ["Alex Example. SQL. Works at Google."]
     assert build_profile(fake_ai, pages, uuid.uuid4()).output.skills == ["SQL"]
-    first, repair = [json.loads(r.content) for r in requests]
+    first, repair = [json.loads(r.content) for r in requests if r.method == "POST"]
     assert first["model"] == "qwen3.5:latest"
     assert first["format"]["additionalProperties"] is False
     assert json.loads(first["messages"][1]["content"]) == {"cv_pages": pages}
@@ -48,7 +48,7 @@ def test_stops_after_two_repairs(fake_ai, fake_ollama, monkeypatch):
     )
     with pytest.raises(client.AiUnusableAnswer, match="still failed validation"):
         build_profile(fake_ai, ["SQL"], uuid.uuid4())
-    assert len(requests) == 3
+    assert sum(r.method == "POST" for r in requests) == 3
 
 
 def test_inconsistent_dates_and_experience_are_flagged():
@@ -93,6 +93,6 @@ def test_experience_needs_source_evidence_before_storage(
     )
     pages = ["SQL. 2019 - 2023. 3 years in reporting. 4 years in analytics."]
     result = build_profile(fake_ai, pages, uuid.uuid4())
-    assert len(requests) == 3
+    assert sum(r.method == "POST" for r in requests) == 3
     assert result.output.years_of_experience == 4
     assert "experience_evidence" not in result.output.model_dump()

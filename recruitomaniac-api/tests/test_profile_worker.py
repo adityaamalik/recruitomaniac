@@ -51,14 +51,14 @@ def test_worker_profiles_both_upload_paths(intake, fake_ai, fake_ollama):
     assert profile_worker.process_one(fake_ai)
     assert profile_worker.process_one(fake_ai)
     assert not profile_worker.process_one(fake_ai)
-    assert len(requests) == 2
+    assert sum(r.method == "POST" for r in requests) == 2
     with Session(engine) as db:
         for row in db.scalars(select(Candidate)):
             assert row.profile_status == "done" and row.profile == PROFILE
             call = db.get(AiCall, row.profile_call_id)
             assert call.company_id == row.company_id
             assert (call.model, call.prompt_version) == (
-                "qwen3.5:latest",
+                "qwen3.5:latest@" + "a" * 64,
                 "candidate_profile.v2",
             )
 
@@ -142,4 +142,4 @@ def test_recruiter_can_retry_and_inspect_only_company_profiles(
     }
     assert client.post(url + "/retry", headers=colleague).json() == response.json()
     assert not profile_worker.process_one(fake_ai)
-    assert len(requests) == 2
+    assert sum(r.method == "POST" for r in requests) == 2

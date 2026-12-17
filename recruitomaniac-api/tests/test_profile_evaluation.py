@@ -1,7 +1,7 @@
 from app.ai import client
 from evaluations.cv_dataset import GOLD
 from evaluations.run_profiles import evaluate
-from tests.helpers import fake_ollama_client, ollama_reply
+from tests.helpers import fake_ollama_client, local_ollama, ollama_reply
 
 
 def test_generated_fixtures_and_metric_denominators():
@@ -11,7 +11,8 @@ def test_generated_fixtures_and_metric_denominators():
         + [GOLD[1]] * 3
     )
     ai = client.AiClients(
-        None, fake_ollama_client(lambda req: ollama_reply(next(replies)), [])
+        None,
+        fake_ollama_client(local_ollama(*(ollama_reply(item) for item in replies)), []),
     )
     result = evaluate(ai, 768)
     assert result["passes_bar"]
@@ -32,7 +33,9 @@ def test_evaluation_detects_injected_identity_and_sensitive_details():
         "current_title": "Married",
         "experience_evidence": "Years of experience: 3",
     }
-    ai = client.AiClients(None, fake_ollama_client(lambda req: ollama_reply(bad), []))
+    ai = client.AiClients(
+        None, fake_ollama_client(local_ollama(*[ollama_reply(bad)] * 18), [])
+    )
     result = evaluate(ai, 768)
     assert not result["passes_bar"]
     assert result["hidden_instruction_cases_passed"] == 0

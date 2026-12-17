@@ -12,10 +12,12 @@ from app.ai.client import (
     AiAnswer,
     AiClients,
     AiModel,
+    AiUnavailable,
     AiUnusableAnswer,
     ask_ai,
     load_prompt,
 )
+from app.ai.providers.ollama import model_inventory
 
 PROMPT = load_prompt("candidate_profile", version=2)
 MODEL = AiModel("ollama", "qwen3.5:latest")
@@ -133,12 +135,22 @@ def build_profile(
     *,
     max_output_tokens: int = MAX_OUTPUT_TOKENS,
 ) -> AiAnswer[CandidateProfile]:
+    # The tag can be updated in place. Record the installed artifact with each attempt.
+    inventory = model_inventory(clients.ollama)
+    digest = next(
+        (item.get("digest") for item in inventory if item["name"] == MODEL.name), None
+    )
+    if not digest:
+        raise AiUnavailable(
+            "The worker cannot find the installed qwen3.5:latest model. Check Ollama and retry."
+        )
+    model = AiModel("ollama", MODEL.name, digest)
     payload = {"cv_pages": pages}
     for _ in range(3):  # Initial read and at most two corrections.
         try:
             answer = ask_ai(
                 clients,
-                MODEL,
+                model,
                 feature="candidate_profile",
                 prompt=PROMPT,
                 text=json.dumps(payload, ensure_ascii=False),
