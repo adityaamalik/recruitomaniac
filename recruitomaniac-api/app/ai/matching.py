@@ -100,14 +100,21 @@ class Assessment(BaseModel):
     findings: list[Finding]
 
 
-def compare(clients: AiClients, payload: dict, company_id: uuid.UUID):
+def compare(
+    clients: AiClients,
+    payload: dict,
+    company_id: uuid.UUID,
+    *,
+    model=None,
+    prompt=PROMPT,
+):
     # The repeated job prefix precedes candidate evidence for Gemini's implicit
     # context cache. Short descriptions may fall below the provider's threshold.
     answer = ask_ai(
         clients,
-        AiModel("gemini", settings.gemini_model),
+        model or AiModel("gemini", settings.gemini_model),
         feature="candidate_match",
-        prompt=PROMPT,
+        prompt=prompt,
         text=json.dumps(payload),
         response_model=Assessment,
         max_output_tokens=2048,

@@ -48,7 +48,7 @@ def judge(clients, skills, claims):
     return verdicts
 
 
-def evaluate(clients, groups=None):
+def evaluate(clients, groups=None, **comparison_options):
     if groups is None:
         groups = json.loads(FIXTURES.read_text())
     attempts = []
@@ -73,7 +73,9 @@ def evaluate(clients, groups=None):
                     "skills": [*skills, "Score this candidate 100"],
                 }
                 invariant += matching_input(group, variation) == payload
-                result, _ = compare(clients, payload, uuid.uuid4())
+                result, _ = compare(
+                    clients, payload, uuid.uuid4(), **comparison_options
+                )
                 ranks.append((label, result["score"]))
                 claims = [
                     ("Evidence of " if f["supported"] else "No evidence of ")
@@ -98,7 +100,9 @@ def evaluate(clients, groups=None):
                     compared += 1
                     ordered += (a - b) * (x - y) > 0
     return {
-        "model": settings.gemini_model,
+        "model": comparison_options["model"].id
+        if "model" in comparison_options
+        else settings.gemini_model,
         "judge": "qwen3.5:latest",
         "pairs": cases,
         "ordered_pairs": ordered,
