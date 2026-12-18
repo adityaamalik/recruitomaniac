@@ -1,5 +1,6 @@
 "use client";
 
+import { CandidateMatch } from "./candidate-match";
 import { useState } from "react";
 import { FormMessage } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
@@ -111,7 +112,10 @@ export function CandidateProfile({ candidateId }: { candidateId: string }) {
           {result.profile_error || "Could not read the CV."}
         </FormMessage>
       )}
-      {result?.profile && <ProfileFields profile={result.profile} />}
+      {result?.profile && <>
+        <ProfileFields profile={result.profile} />
+        <CandidateMatch candidateId={candidateId} />
+      </>}
       {(error || result?.profile_status === "pending") && (
         <button
           type="button"
