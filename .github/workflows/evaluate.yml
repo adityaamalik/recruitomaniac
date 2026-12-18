@@ -6,10 +6,6 @@ on:
         type: choice
         required: true
         options: [cv_extraction, matching, match_explanations, fairness, job_descriptions]
-      model:
-        type: choice
-        required: true
-        options: ["ollama/qwen3.5:latest", "gemini/gemini-3.5-flash-lite"]
       prompt_version:
         description: Optional numeric prompt version
         type: string
@@ -41,15 +37,13 @@ jobs:
       - name: Evaluate fictional fixtures
         env:
           SUITE: ${{ inputs.suite }}
-          MODEL: ${{ inputs.model }}
           VERSION: ${{ inputs.prompt_version }}
           LIMIT: ${{ inputs.max_usd }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DATABASE_URL: postgresql://unused@127.0.0.1/unused
           SECRET_KEY: fictional-evaluations-do-not-use-a-database
         shell: bash
         run: |
-          args=("$SUITE" --model "$MODEL" --max-usd "$LIMIT")
+          args=("$SUITE" --model ollama/qwen3.5:latest --max-usd "$LIMIT")
           if [[ -n "$VERSION" ]]; then args+=(--prompt-version "$VERSION"); fi
           uv run --no-sync python -m evals.run "${args[@]}"
       - uses: actions/upload-artifact@v4

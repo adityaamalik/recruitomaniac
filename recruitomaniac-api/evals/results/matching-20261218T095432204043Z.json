@@ -1,0 +1,18 @@
+{
+  "suite": "matching",
+  "model": "gemini/gemini-3.5-flash-lite",
+  "prompt": "candidate_match.v1",
+  "judge": "ollama/qwen3.5:latest",
+  "scores": {
+    "ordered_pairs": 63,
+    "comparable_pairs": 65,
+    "pairs": 30
+  },
+  "shared_run": "Five fictional roles, same 60 calls for ranking, grounding and invariance",
+  "actual_provider_usd": 0,
+  "estimated_usd": null,
+  "seconds": 582.21,
+  "calls": 60,
+  "input_tokens": 8446,
+  "output_tokens": 3134
+}
