@@ -162,6 +162,7 @@ class Candidate(Base):
     # Two recruiters may upload files called "CV.pdf". Each gets its own object.
     storage_path: Mapped[str] = mapped_column(unique=True)
     status: Mapped[str] = mapped_column(server_default="new")
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     match_status: Mapped[str] = mapped_column(server_default="pending")
     match_result: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True)
