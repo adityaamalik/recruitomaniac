@@ -250,3 +250,11 @@ uv add package-name
 1. Create `app/routes/<name>.py` with `router = APIRouter(prefix="/<name>", tags=["<name>"])`.
 2. Add routes to it with `@router.get(...)`, `@router.post(...)` and so on.
 3. In `app/main.py`, import it and add `app.include_router(<name>.router)`.
+
+### Candidate matching
+
+Apply Alembic revision `7845bd17fc23` before updating the API and profile worker. The existing worker command handles both queues. Configure the worker's `GEMINI_API_KEY` and `GEMINI_MODEL` for matching. Qwen still extracts CV profiles locally. The matching request contains the job's requirements, overlapping job terms and the profile's stated total experience. Candidate free text and contact details stay local. The score is the share of required qualifications with evidence. Literal overlap can miss equivalent qualifications and the score is only an aid to recruiter review.
+
+Open **Candidate profile → Job match** to inspect the last result. **Check again** queues an updated comparison after a JD edit or a failed attempt. Public applications retain their opening's published description. Stable job instructions appear before candidate evidence so eligible repeated job prefixes can benefit from Gemini's implicit caching. Short jobs may fall below the provider threshold. [Gemini context caching](https://ai.google.dev/gemini-api/docs/caching)
+
+Run `uv run python -m evaluations.run_matching` from the API directory to evaluate a configured Gemini model with a local Qwen judge using only fictional examples. The runner compares candidate order within each role, checks support for individual claims, and calibrates the judge against independently labeled assertions.

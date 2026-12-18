@@ -49,7 +49,10 @@ def matching_input(description: dict, profile: dict) -> dict:
     if profile["current_title"]:
         sources.append(profile["current_title"])
     for role in profile["work_history"]:
-        sources.extend(part for part in (role["title"], role["summary"]) if part)
+        # Summaries can mention a missing qualification or describe a colleague.
+        # Use the extracted, source-checked skills list for technology evidence.
+        if role["title"]:
+            sources.append(role["title"])
 
     # A name, employer, school, or contact detail can occur even inside a skill
     # or summary. Send indices/terms taken from the recruiter's requirements,

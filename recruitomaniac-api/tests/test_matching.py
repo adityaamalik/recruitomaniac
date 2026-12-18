@@ -55,3 +55,47 @@ def test_checks_every_claim_and_bounds_cost(fake_gemini, fake_ai, monkeypatch):
         else:
             with pytest.raises(client.AiUnusableAnswer):
                 compare(fake_ai, payload, uuid.uuid4())
+
+
+def test_fictional_benchmark_denominators_and_negative_controls(monkeypatch):
+    from evaluations import run_matching
+
+    def assess(_, payload, company_id):
+        findings = [
+            {"requirement": req, "supported": bool(evidence)}
+            for req, evidence in zip(
+                payload["requirements"], payload["evidence"], strict=True
+            )
+        ]
+        return {
+            "findings": findings,
+            "score": sum(f["supported"] for f in findings),
+        }, uuid.uuid4()
+
+    def audit(_, skills, claims):
+        return [
+            (
+                claim.removeprefix("Evidence of ") in skills
+                if claim.startswith("Evidence of ")
+                else claim.removeprefix("No evidence of ") not in skills
+            )
+            for claim in claims
+        ]
+
+    monkeypatch.setattr(run_matching, "compare", assess)
+    monkeypatch.setattr(run_matching, "judge", audit)
+    result = run_matching.evaluate(None)
+    assert (
+        result["pairs"] == result["judge_agreement"] == result["identical_inputs"] == 30
+    )
+    assert result["supported_claims"] == result["claims"] == 90
+    assert result["comparable_pairs"] == 65 and result["passes_bar"]
+
+
+def test_summary_mention_does_not_establish_a_skill():
+    profile = PROFILE | {
+        "work_history": [
+            {"title": "Analyst", "summary": "A teammate handled all Python work."}
+        ]
+    }
+    assert matching_input({"requirements": ["Python"]}, profile)["evidence"] == [[]]
