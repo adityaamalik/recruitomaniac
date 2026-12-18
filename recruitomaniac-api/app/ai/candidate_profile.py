@@ -1,0 +1,178 @@
+"""Build and check a factual profile from the text of one CV."""
+
+import json
+import re
+import uuid
+from datetime import date
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.ai.client import (
+    AiAnswer,
+    AiClients,
+    AiModel,
+    AiUnavailable,
+    AiUnusableAnswer,
+    ask_ai,
+    load_prompt,
+)
+from app.ai.providers.ollama import model_inventory
+
+PROMPT = load_prompt("candidate_profile", version=2)
+MODEL = AiModel("ollama", "qwen3.5:latest")
+MAX_OUTPUT_TOKENS = 2048
+
+# Keep the precision supplied by the CV. A year alone never becomes January 1.
+CvDate = Annotated[str, Field(pattern=r"^[0-9]{4}(-(0[1-9]|1[0-2]))?$")]
+
+
+class ProfileFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Employment(ProfileFields):
+    company: str | None
+    title: str | None
+    start: CvDate | None
+    end: CvDate | None
+    summary: str | None
+
+
+class CandidateProfile(ProfileFields):
+    name: str | None
+    contact_email: EmailStr | None
+    location: str | None
+    current_title: str | None
+    years_of_experience: float | None = Field(ge=0, allow_inf_nan=False)
+    skills: list[str]
+    work_history: list[Employment]
+    education: list[str]
+    languages: list[str]
+
+
+class ProfileProposal(CandidateProfile):
+    # Used during verification only. The stored profile omits the source quote.
+    experience_evidence: str | None = None
+
+
+def experience_is_supported(proposal: ProfileProposal, pages: list[str]) -> bool:
+    if proposal.years_of_experience is None:
+        return True
+    quote = " ".join((proposal.experience_evidence or "").casefold().split())
+    if not quote or not any(
+        quote in " ".join(page.casefold().split()) for page in pages
+    ):
+        return False
+    # Date ranges alone are insufficient evidence. Require some descriptive text.
+    if not any(char.isalpha() for char in quote):
+        return False
+    numbers = re.findall(r"(?<!\w)\d+(?:[.,]\d+)?(?!\w)", quote)
+    if numbers:
+        return any(
+            float(n.replace(",", ".")) == proposal.years_of_experience for n in numbers
+        )
+    words = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+    ]
+    return any(
+        proposal.years_of_experience == value and word in quote.split()
+        for value, word in enumerate(words)
+    )
+
+
+def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
+    source = "\n".join(" ".join(page.casefold().split()) for page in pages)
+    errors = []
+    for index, skill in enumerate(profile.skills):
+        term = " ".join(skill.casefold().split())
+        if not term or not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", source):
+            errors.append(
+                f"skills[{index}] has no literal evidence in the CV. Remove it."
+            )
+
+    for index, job in enumerate(profile.work_history):
+        if job.start and job.end:
+            precision = min(len(job.start), len(job.end))
+            if job.end[:precision] < job.start[:precision]:
+                errors.append(f"work_history[{index}] ends before it starts.")
+
+    # Use a generous upper bound: overlapping jobs can't create extra calendar years.
+    jobs = profile.work_history
+    if (
+        profile.years_of_experience is not None
+        and jobs
+        and all(job.start for job in jobs)
+    ):
+        covered_years = set()
+        for job in jobs:
+            first = int(job.start[:4])
+            last = int(job.end[:4]) if job.end else date.today().year
+            covered_years.update(range(first, last + 1))
+        if profile.years_of_experience > len(covered_years):
+            errors.append(
+                "Years of experience exceed the documented work history. Use null if uncertain."
+            )
+    return errors
+
+
+def build_profile(
+    clients: AiClients,
+    pages: list[str],
+    company_id: uuid.UUID,
+    *,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
+) -> AiAnswer[CandidateProfile]:
+    # The tag can be updated in place. Record the installed artifact with each attempt.
+    inventory = model_inventory(clients.ollama)
+    digest = next(
+        (item.get("digest") for item in inventory if item["name"] == MODEL.name), None
+    )
+    if not digest:
+        raise AiUnavailable(
+            "The worker cannot find the installed qwen3.5:latest model. Check Ollama and retry."
+        )
+    model = AiModel("ollama", MODEL.name, digest)
+    payload = {"cv_pages": pages}
+    for _ in range(3):  # Initial read and at most two corrections.
+        try:
+            answer = ask_ai(
+                clients,
+                model,
+                feature="candidate_profile",
+                prompt=PROMPT,
+                text=json.dumps(payload, ensure_ascii=False),
+                response_model=ProfileProposal,
+                max_output_tokens=max_output_tokens,
+                company_id=company_id,
+            )
+        except AiUnusableAnswer:
+            errors = [
+                "Return all required schema fields with their specified types and no additional fields."
+            ]
+        else:
+            errors = profile_errors(answer.output, pages)
+            if not experience_is_supported(answer.output, pages):
+                errors.append(
+                    "Experience needs an explicit total quoted from the CV. Otherwise set it to null."
+                )
+            if not errors:
+                profile = CandidateProfile.model_validate(
+                    answer.output.model_dump(exclude={"experience_evidence"})
+                )
+                return AiAnswer(profile, answer.call_id)
+            payload["previous_answer"] = answer.output.model_dump(mode="json")
+        payload["validation_errors"] = errors
+    raise AiUnusableAnswer("The profile still failed validation. " + " ".join(errors))

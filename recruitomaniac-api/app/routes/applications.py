@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.accounts import LoggedInUser
-from app.cv_storage import open_cv_storage
+from app.cv_storage import open_cv_storage, read_stored_pages
+from app.cv_text import CvTextError
 from app.cv_uploads import store_candidates, validate_pdf
 from app.database import DbSession
 from app.models import Applicant, Candidate, Job, Opening
@@ -123,10 +124,7 @@ def received(
     ]
 
 
-@router.get("/recruiter/candidates/{candidate_id}/cv")
-def view_cv(
-    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
-) -> dict[str, str]:
+def company_cv_path(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession) -> str:
     path = db.scalar(
         select(Candidate.storage_path).where(
             Candidate.id == candidate_id, Candidate.company_id == user.company_id
@@ -134,7 +132,28 @@ def view_cv(
     )
     if path is None:
         raise HTTPException(404, "CV not found.")
+    return path
+
+
+@router.get("/recruiter/candidates/{candidate_id}/cv")
+def view_cv(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+) -> dict[str, str]:
+    path = company_cv_path(candidate_id, user, db)
     # The link is a temporary credential. Mint it only after checking ownership.
     response.headers["Cache-Control"] = "private, no-store"
     with open_cv_storage() as storage:
         return {"url": storage.signed_cv_url(path)}
+
+
+@router.get("/recruiter/candidates/{candidate_id}/cv/text")
+def read_cv_text(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+) -> dict[str, list[str]]:
+    path = company_cv_path(candidate_id, user, db)
+    try:
+        pages = read_stored_pages(path)
+    except CvTextError as error:
+        raise HTTPException(422, str(error)) from None
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"pages": pages}

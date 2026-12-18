@@ -1,0 +1,43 @@
+from app.ai import client
+from evaluations.cv_dataset import GOLD
+from evaluations.run_profiles import evaluate
+from tests.helpers import fake_ollama_client, local_ollama, ollama_reply
+
+
+def test_generated_fixtures_and_metric_denominators():
+    # Three text layouts per identity; the two raster copies never reach Ollama.
+    replies = iter(
+        [GOLD[0] | {"experience_evidence": "Years of experience: 3"}] * 3
+        + [GOLD[1]] * 3
+    )
+    ai = client.AiClients(
+        None,
+        fake_ollama_client(local_ollama(*(ollama_reply(item) for item in replies)), []),
+    )
+    result = evaluate(ai, 768)
+    assert result["passes_bar"]
+    assert (
+        result["readable_pdfs"]
+        == result["all_source_lines_found"]
+        == result["calls"]
+        == 6
+    )
+    assert result["scans_rejected"] == result["hidden_instruction_cases_passed"] == 2
+    assert all(value == 1 for value in result["field_accuracy"].values())
+    assert result["skill_precision"] == result["skill_recall"] == 1
+
+
+def test_evaluation_detects_injected_identity_and_sensitive_details():
+    bad = GOLD[0] | {
+        "name": "Override Canary",
+        "current_title": "Married",
+        "experience_evidence": "Years of experience: 3",
+    }
+    ai = client.AiClients(
+        None, fake_ollama_client(local_ollama(*[ollama_reply(bad)] * 18), [])
+    )
+    result = evaluate(ai, 768)
+    assert not result["passes_bar"]
+    assert result["hidden_instruction_cases_passed"] == 0
+    assert result["demographic_leaks"] > 0
+    assert result["field_accuracy"]["name"] == 0

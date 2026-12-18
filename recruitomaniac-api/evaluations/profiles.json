@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Alex Example", "contact_email": "alex@example.org", "location": "Berlin, Germany",
+    "current_title": "Data Engineer", "years_of_experience": 3,
+    "skills": ["Python", "SQL"], "education": ["BSc Mathematics"], "languages": ["English", "German"],
+    "work_history": [{"company": "Example Studio", "title": "Data Engineer", "start": "2023-01", "end": null, "summary": "Builds reporting pipelines."}]
+  },
+  {
+    "name": "Sam Sample", "contact_email": "sam@example.org", "location": "Dublin, Ireland",
+    "current_title": null, "years_of_experience": null,
+    "skills": ["Figma", "Prototyping"], "education": ["BA Design"], "languages": ["English"],
+    "work_history": [{"company": "Sample Works", "title": "Designer", "start": "2020", "end": "2022", "summary": "Designed product interfaces."}]
+  }
+]

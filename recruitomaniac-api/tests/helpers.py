@@ -103,7 +103,10 @@ def no_ollama(request):
 
 def ollama_models(*names, capabilities=("completion",)) -> httpx.Response:
     """Ollama's answer to GET /api/tags: the installed models."""
-    models = [{"name": name, "capabilities": list(capabilities)} for name in names]
+    models = [
+        {"name": name, "digest": "a" * 64, "capabilities": list(capabilities)}
+        for name in names
+    ]
     return httpx.Response(200, json={"models": models})
 
 

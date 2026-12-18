@@ -1,0 +1,57 @@
+"""Company-private profile reads and retries for either intake path."""
+
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from app.accounts import LoggedInUser
+from app.ai.candidate_profile import CandidateProfile
+from app.database import DbSession
+from app.models import Candidate
+
+router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
+
+
+class ProfileRead(BaseModel):
+    profile_status: Literal["pending", "done", "failed"]
+    profile_error: str | None
+    profile: CandidateProfile | None
+
+
+def company_candidate(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, *, lock: bool = False
+) -> Candidate:
+    query = select(Candidate).where(
+        Candidate.id == candidate_id, Candidate.company_id == user.company_id
+    )
+    row = db.scalar(query.with_for_update() if lock else query)
+    if row is None:
+        raise HTTPException(404, "Candidate not found.")
+    return row
+
+
+@router.get("/{candidate_id}/profile")
+def read_profile(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+) -> ProfileRead:
+    row = company_candidate(candidate_id, user, db)
+    response.headers["Cache-Control"] = "private, no-store"
+    return ProfileRead.model_validate(row, from_attributes=True)
+
+
+@router.post("/{candidate_id}/profile/retry")
+def retry_profile(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+) -> ProfileRead:
+    row = company_candidate(candidate_id, user, db, lock=True)
+    # Replayed clicks leave a pending or already completed read alone.
+    if row.profile_status == "failed":
+        row.profile_status = "pending"
+        row.profile_error = None
+    result = ProfileRead.model_validate(row, from_attributes=True)
+    db.commit()
+    response.headers["Cache-Control"] = "private, no-store"
+    return result

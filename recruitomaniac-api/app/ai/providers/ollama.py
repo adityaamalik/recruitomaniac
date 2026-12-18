@@ -28,11 +28,8 @@ def make_client() -> httpx.Client:
     )
 
 
-def installed_models(client: httpx.Client) -> list[str]:
-    """The names of the models installed in Ollama that can write text.
-
-    An empty list when Ollama isn't running (or isn't installed).
-    """
+def model_inventory(client: httpx.Client) -> list[dict]:
+    """Ollama's installed model tags, digests and capabilities."""
     try:
         response = client.get("/api/tags", timeout=2)
         response.raise_for_status()
@@ -40,8 +37,12 @@ def installed_models(client: httpx.Client) -> list[str]:
         logger.info("Ollama isn't available (%s)", type(error).__name__)
         return []
 
+    return response.json().get("models", [])
+
+
+def installed_models(client: httpx.Client) -> list[str]:
     names = []
-    for model in response.json().get("models", []):
+    for model in model_inventory(client):
         # Ollama says what each model can do. Leave out the ones that can't write
         # text, such as embedding models. (Older Ollama versions don't say, so
         # their models are all listed.)

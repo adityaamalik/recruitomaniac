@@ -97,3 +97,51 @@ def test_signing_failure_returns_a_safe_error(reply):
     ):
         CvStorage(client).signed_cv_url("company/job/candidate.pdf")
     assert error.value.status_code == 503
+
+
+def test_download_reads_private_object_up_to_upload_limit():
+    path = "company/job/candidate.pdf"
+    data = b"x" * MAX_PDF_BYTES
+
+    def handle(request):
+        assert request.method == "GET"
+        assert request.url.path == f"/storage/v1/object/authenticated/{BUCKET}/{path}"
+        assert request.headers["apikey"] == "test-key"
+        return httpx.Response(200, content=data)
+
+    with httpx.Client(
+        base_url="https://storage.test/storage/v1/",
+        headers={"apikey": "test-key"},
+        transport=httpx.MockTransport(handle),
+    ) as client:
+        assert CvStorage(client).download(path) == data
+
+
+def test_download_refuses_oversized_stream_without_content_length():
+    def handle(request):
+        return httpx.Response(200, content=iter([b"x" * MAX_PDF_BYTES, b"x"]))
+
+    with (
+        httpx.Client(
+            base_url="https://storage.test", transport=httpx.MockTransport(handle)
+        ) as client,
+        pytest.raises(HTTPException) as error,
+    ):
+        CvStorage(client).download("cv.pdf")
+    assert error.value.status_code == 413
+
+
+@pytest.mark.parametrize("status", [404, 503])
+def test_download_failure_hides_storage_details(status):
+    def handle(request):
+        return httpx.Response(status, text="private storage details")
+
+    with (
+        httpx.Client(
+            base_url="https://storage.test", transport=httpx.MockTransport(handle)
+        ) as client,
+        pytest.raises(HTTPException) as error,
+    ):
+        CvStorage(client).download("cv.pdf")
+    assert error.value.status_code == 503
+    assert error.value.detail == "Could not download the stored CV. Please try again."

@@ -108,6 +108,12 @@ class AiModel:
     provider: Provider
     name: str  # such as "gemini-3.5-flash-lite" or "qwen3.5:latest"
 
+    digest: str | None = None  # The installed Ollama artifact, when resolved.
+
+    @property
+    def recorded_name(self) -> str:
+        return f"{self.name}@{self.digest}" if self.digest else self.name
+
     @property
     def id(self) -> str:
         """What the web app sends to pick it, such as "ollama/qwen3.5:latest"."""
@@ -285,7 +291,7 @@ def ask_ai[Output: BaseModel](
                 "company_id": company_id,
                 "feature": feature,
                 "provider": current_model.provider,
-                "model": current_model.name,
+                "model": current_model.recorded_name,
                 "prompt_version": prompt.id,
                 "attempt": attempt,
             }

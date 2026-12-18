@@ -1,38 +1,7 @@
-from io import BytesIO
-
 import pytest
-from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app.cv_text import CvTextError, extract_cv_text
-
-
-def make_pdf(*page_contents: bytes, password: str | None = None) -> bytes:
-    """Write a small fictional PDF from each page's drawing commands."""
-    writer = PdfWriter()
-    font = DictionaryObject(
-        {
-            NameObject("/Type"): NameObject("/Font"),
-            NameObject("/Subtype"): NameObject("/Type1"),
-            NameObject("/BaseFont"): NameObject("/Helvetica"),
-            NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
-        }
-    )
-    for commands in page_contents:
-        page = writer.add_blank_page(width=240, height=160)
-        page[NameObject("/Resources")] = DictionaryObject(
-            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
-        )
-        content = DecodedStreamObject()
-        content.set_data(commands)
-        page.replace_contents(content)
-
-    if password is not None:
-        writer.encrypt(password)
-    output = BytesIO()
-    writer.write(output)
-    return output.getvalue()
-
+from evaluations.pdf_fixture import make_pdf
 
 # Paint a grayscale image on the page, as on a scan without a text layer.
 IMAGE_ONLY = b"q 80 0 0 40 20 60 cm BI /W 2 /H 1 /BPC 8 /CS /G ID \x00\x80 EI Q"
