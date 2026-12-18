@@ -162,6 +162,13 @@ class Candidate(Base):
     # Two recruiters may upload files called "CV.pdf". Each gets its own object.
     storage_path: Mapped[str] = mapped_column(unique=True)
     status: Mapped[str] = mapped_column(server_default="new")
+    match_status: Mapped[str] = mapped_column(server_default="pending")
+    match_result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    match_key: Mapped[str | None]
+    match_call_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ai_calls.id"))
+    match_claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     profile_status: Mapped[str] = mapped_column(server_default="pending")
     profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     profile_call_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ai_calls.id"))

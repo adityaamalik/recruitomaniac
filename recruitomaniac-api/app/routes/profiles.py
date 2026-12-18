@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.accounts import LoggedInUser
 from app.ai.candidate_profile import CandidateProfile
 from app.database import DbSession
+from app.match_worker import match_inputs
 from app.models import Candidate
 
 router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
@@ -55,3 +56,33 @@ def retry_profile(
     db.commit()
     response.headers["Cache-Control"] = "private, no-store"
     return result
+
+
+def match_report(db: DbSession, row: Candidate) -> dict:
+    stale = False
+    if row.match_result is not None:
+        _, current_key = match_inputs(db, row)
+        stale = row.match_key != current_key
+    return {"status": row.match_status, "stale": stale, "result": row.match_result}
+
+
+@router.get("/{candidate_id}/match")
+def read_match(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return match_report(db, company_candidate(candidate_id, user, db))
+
+
+@router.post("/{candidate_id}/match/retry")
+def retry_match(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    row = company_candidate(candidate_id, user, db, lock=True)
+    report = match_report(db, row)
+    if row.match_status == "failed" or report["stale"]:
+        row.match_status = "pending"
+    report["status"] = row.match_status
+    db.commit()
+    return report

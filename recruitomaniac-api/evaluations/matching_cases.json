@@ -1,0 +1,7 @@
+[
+  {"role":"Data analyst","requirements":["SQL","Tableau","Python"],"cases":[[["SQL","Tableau","Python"],3],[["SQL","Tableau"],2],[["Python","SQL"],2],[["Tableau"],1],[["Excel"],0],[["R","Python"],1]]},
+  {"role":"Web developer","requirements":["TypeScript","React","CSS"],"cases":[[["Java","CSS"],1],[["React","CSS"],2],[["TypeScript","React","CSS"],3],[["Vue"],0],[["TypeScript"],1],[["React","TypeScript"],2]]},
+  {"role":"Laboratory technician","requirements":["Chromatography","Sample preparation","Calibration"],"cases":[[["Microscopy"],0],[["Calibration"],1],[["Sample preparation","Calibration"],2],[["Chromatography","Sample preparation","Calibration"],3],[["Chromatography"],1],[["Calibration","Chromatography"],2]]},
+  {"role":"Warehouse planner","requirements":["Inventory planning","SAP","Forecasting"],"cases":[[["Inventory planning","SAP"],2],[["Forecasting"],1],[["Procurement"],0],[["Inventory planning","SAP","Forecasting"],3],[["SAP"],1],[["SAP","Forecasting"],2]]},
+  {"role":"Graphic designer","requirements":["Typography","Illustration","Print production"],"cases":[[["Illustration"],1],[["Typography","Illustration","Print production"],3],[["Print production"],1],[["Adobe Lightroom"],0],[["Typography","Illustration"],2],[["Typography","Print production"],2]]}
+]
