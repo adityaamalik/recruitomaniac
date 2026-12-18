@@ -18,6 +18,7 @@ from app.ai.job_description import (
 from app.cv_uploads import UploadedCandidate, save_uploads
 from app.database import DbSession
 from app.models import AiCall, Candidate, Job
+from app.routes.candidate_review import HiringStatus, ReviewRow, review_row
 from app.security import get_current_user
 
 # Routes used by recruiters, such as managing jobs and candidates.
@@ -213,10 +214,29 @@ def get_job(job_id: uuid.UUID, user: LoggedInUser, db: DbSession) -> JobOut:
 
 
 @router.get("/jobs/{job_id}/candidates")
-def list_uploaded_candidates(
-    job_id: uuid.UUID, user: LoggedInUser, db: DbSession
-) -> list[UploadedCandidate]:
+def list_candidates(
+    job_id: uuid.UUID,
+    user: LoggedInUser,
+    db: DbSession,
+    view: Literal["uploads", "review"] = "uploads",
+    status: HiringStatus | None = None,
+) -> list[ReviewRow] | list[UploadedCandidate]:
     job = find_company_job(db, job_id, user.company_id)
+    if view == "review":
+        query = select(Candidate).where(
+            Candidate.job_id == job.id, Candidate.company_id == user.company_id
+        )
+        if status:
+            query = query.where(Candidate.status == status)
+        rows = db.scalars(
+            query.order_by(Candidate.created_at.desc(), Candidate.id.desc())
+        )
+        decisions = [review_row(db, row) for row in rows]
+        return sorted(
+            decisions,
+            key=lambda row: row.score if row.score is not None else -1,
+            reverse=True,
+        )
     rows = db.scalars(
         select(Candidate)
         .where(
