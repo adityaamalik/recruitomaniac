@@ -1,11 +1,12 @@
 """Process one completed profile at a time alongside the profile worker."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.ai.client import AiClients, AiError
+from app.ai.budget import account_for
+from app.ai.client import AiBudgetExceeded, AiClients, AiError
 from app.ai.matching import compare, match_key, matching_input
 from app.database import engine
 from app.models import Candidate, Job, Opening
@@ -47,14 +48,19 @@ def process_one(clients: AiClients) -> bool:
         until = db.scalar(select(func.now())) + timedelta(minutes=30)
         row.match_claim_until = until
 
+    retry_at = None
     try:
-        result, call_id = compare(clients, payload, company_id)
+        with account_for(candidate_id=candidate_id):
+            result, call_id = compare(clients, payload, company_id)
         values = {
             "match_status": "done",
             "match_result": result,
             "match_key": key,
             "match_call_id": call_id,
         }
+    except AiBudgetExceeded:
+        retry_at = datetime.now(UTC) + timedelta(hours=1)
+        values = {"budget_paused_at_step": "match"}
     except AiError:
         # Keep the last complete report while a recruiter retries a failed refresh.
         values = {"match_status": "failed"}
@@ -62,6 +68,8 @@ def process_one(clients: AiClients) -> bool:
         db.execute(
             update(Candidate)
             .where(Candidate.id == candidate_id, Candidate.match_claim_until == until)
-            .values(match_claim_until=None, **values)
+            .values(
+                match_claim_until=retry_at, **({"budget_paused_at_step": None} | values)
+            )
         )
     return True

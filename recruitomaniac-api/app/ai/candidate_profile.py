@@ -8,6 +8,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.ai.budget import note_validation
 from app.ai.client import (
     AiAnswer,
     AiClients,
@@ -148,12 +149,13 @@ def build_profile(
         )
     model = AiModel("ollama", model.name, digest)
     payload = {"cv_pages": pages}
-    for _ in range(3):  # Initial read and at most two corrections.
+    for correction in range(3):  # Initial read and at most two corrections.
         try:
             answer = ask_ai(
                 clients,
                 model,
                 feature="candidate_profile",
+                step=f"repair {correction}" if correction else "read profile",
                 prompt=prompt,
                 text=json.dumps(payload, ensure_ascii=False),
                 response_model=ProfileProposal,
@@ -170,6 +172,7 @@ def build_profile(
                 errors.append(
                     "Experience needs an explicit total quoted from the CV. Otherwise set it to null."
                 )
+            note_validation(answer.call_id, not errors)
             if not errors:
                 profile = CandidateProfile.model_validate(
                     answer.output.model_dump(exclude={"experience_evidence"})

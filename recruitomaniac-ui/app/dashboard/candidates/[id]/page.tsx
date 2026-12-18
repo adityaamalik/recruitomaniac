@@ -6,6 +6,7 @@ import { Suspense, use, useEffect, useState } from "react";
 import { FormMessage } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { CandidateRow } from "../../jobs/[id]/candidate-list";
+import { AiTrace } from "./ai-trace";
 import { CandidateProfile } from "../../jobs/[id]/candidate-profile";
 
 type Props = { params: Promise<{ id: string }> };
@@ -67,6 +68,7 @@ function Review({ params }: Props) {
       </select></label>
       <p><Link href={`/dashboard/candidates/${id}/cv`} target="_blank" rel="noopener noreferrer" prefetch={false} className="underline">Open CV (new tab)</Link></p>
       <CandidateProfile candidateId={id} />
+      <AiTrace candidateId={id} />
       {row.delete_after && <p>Scheduled for deletion on or after {new Date(row.delete_after).toLocaleDateString()}.</p>}
       <div className="space-y-2 border-t border-(--line) pt-4">
         {confirming ? <>

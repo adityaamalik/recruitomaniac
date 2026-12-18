@@ -35,6 +35,7 @@ export function DashboardContent() {
               <span className="font-semibold text-(--ink)">{user.email}</span>.
             </p>
           </div>
+          <Link className="font-semibold underline" href="/dashboard/ai-usage">AI usage</Link>
           <button
             type="button"
             onClick={handleLogOut}

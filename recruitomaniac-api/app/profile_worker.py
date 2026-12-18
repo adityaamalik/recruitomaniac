@@ -12,8 +12,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import match_worker, retention
+from app.ai.budget import account_for
 from app.ai.candidate_profile import build_profile
-from app.ai.client import AiClients, AiError, get_ai_clients
+from app.ai.client import AiBudgetExceeded, AiClients, AiError, get_ai_clients
 from app.cv_storage import read_stored_pages
 from app.cv_text import CvTextError
 from app.database import engine
@@ -59,14 +60,19 @@ def process_one(clients: AiClients) -> bool:
     if claim is None:
         return False
 
+    retry_at = None
     try:
         pages = read_stored_pages(claim.path)
-        answer = build_profile(clients, pages, claim.company_id)
+        with account_for(candidate_id=claim.id):
+            answer = build_profile(clients, pages, claim.company_id)
         values = {
             "profile_status": "done",
             "profile": answer.output.model_dump(mode="json"),
             "profile_call_id": answer.call_id,
         }
+    except AiBudgetExceeded:
+        retry_at = datetime.now(UTC) + timedelta(hours=1)
+        values = {"budget_paused_at_step": "profile"}
     except (CvTextError, AiError) as error:
         values = {"profile_status": "failed", "profile_error": str(error)}
     except HTTPException as error:
@@ -85,7 +91,10 @@ def process_one(clients: AiClients) -> bool:
             .where(
                 Candidate.id == claim.id, Candidate.profile_claim_until == claim.until
             )
-            .values(profile_claim_until=None, **values)
+            .values(
+                profile_claim_until=retry_at,
+                **({"budget_paused_at_step": None} | values),
+            )
         )
     return True
 

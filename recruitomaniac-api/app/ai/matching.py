@@ -8,6 +8,7 @@ from difflib import SequenceMatcher
 
 from pydantic import BaseModel, Field
 
+from app.ai.budget import note_validation
 from app.ai.client import AiClients, AiModel, AiUnusableAnswer, ask_ai, load_prompt
 from app.config import settings
 
@@ -125,6 +126,7 @@ def compare(
         answer.output.findings, key=lambda finding: finding.requirement_index
     )
     if [f.requirement_index for f in findings] != list(range(len(requirements))):
+        note_validation(answer.call_id, False)
         raise AiUnusableAnswer(
             "The match did not cover every requirement exactly once."
         )
@@ -134,6 +136,7 @@ def compare(
         if (finding.supported and not finding.evidence) or not set(
             finding.evidence
         ).issubset(allowed):
+            note_validation(answer.call_id, False)
             raise AiUnusableAnswer(
                 "The match cited evidence outside the candidate profile."
             )
@@ -144,6 +147,7 @@ def compare(
                 "evidence": finding.evidence,
             }
         )
+    note_validation(answer.call_id, True)
     met = sum(point["supported"] for point in points)
     return {
         "score": round(100 * met / len(points)) if points else 0,

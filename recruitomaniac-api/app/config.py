@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_secret_key: SecretStr | None = None
 
+    monthly_ai_budget_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
     candidate_retention_days: int = Field(default=180, ge=1)
 
     # Signs login tokens, so nobody can make or change one without it. Required.
