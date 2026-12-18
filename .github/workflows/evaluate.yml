@@ -21,8 +21,13 @@ permissions:
   contents: read
 jobs:
   evaluate:
-    runs-on: [self-hosted, ollama]
-    timeout-minutes: 90
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    services:
+      ollama:
+        image: ollama/ollama:latest
+        ports: [11434:11434]
     defaults:
       run:
         working-directory: recruitomaniac-api
@@ -30,6 +35,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
       - run: uv sync --locked
+      - name: Load the local judge
+        run: |
+          curl --fail --retry 4 --retry-connrefused --json '{"name":"qwen3.5:latest","stream":false}' http://127.0.0.1:11434/api/pull
       - name: Evaluate fictional fixtures
         env:
           SUITE: ${{ inputs.suite }}
