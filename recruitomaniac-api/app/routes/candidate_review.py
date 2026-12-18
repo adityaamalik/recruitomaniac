@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.accounts import LoggedInUser
 from app.database import DbSession
 from app.models import Candidate
+from app.retention import deletion_date, erase
 from app.routes.profiles import company_candidate, match_report
 
 router = APIRouter(prefix="/recruiter/candidates", tags=["candidate review"])
@@ -28,6 +29,7 @@ class ReviewRow(BaseModel):
     profile_status: str
     match_status: str
     score: int | None
+    delete_after: datetime | None
     rejected_at: datetime | None
 
 
@@ -51,6 +53,7 @@ def review_row(db: DbSession, candidate: Candidate) -> ReviewRow:
         profile_status=candidate.profile_status,
         match_status="stale" if report["stale"] else report["status"],
         score=score,
+        delete_after=deletion_date(candidate.rejected_at),
         rejected_at=candidate.rejected_at.astimezone(UTC)
         if candidate.rejected_at
         else None,
@@ -81,3 +84,9 @@ def decide(
     db.commit()
     response.headers["Cache-Control"] = "private, no-store"
     return result
+
+
+@router.delete("/{candidate_id}", status_code=204)
+def delete_candidate(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession):
+    erase(db, company_candidate(candidate_id, user, db, lock=True))
+    db.commit()
