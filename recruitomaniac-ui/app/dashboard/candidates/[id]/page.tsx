@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Suspense, use, useEffect, useState } from "react";
 import { FormMessage } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
@@ -11,6 +12,8 @@ type Props = { params: Promise<{ id: string }> };
 
 function Review({ params }: Props) {
   const { id } = use(params);
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
   const [row, setRow] = useState<CandidateRow | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -41,6 +44,19 @@ function Review({ params }: Props) {
     } catch { setError("Could not save this decision."); }
     finally { setSaving(false); }
   }
+  async function erase() {
+    if (!row || !confirming || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await apiFetch(path, { method: "DELETE" });
+      if (!response.ok) throw new Error();
+      router.replace(`/dashboard/jobs/${row.job_id}`);
+    } catch {
+      setError("Could not remove the candidate. Refresh and try again.");
+      setSaving(false);
+    }
+  }
   return <section className="mx-auto max-w-3xl space-y-5 rounded-2xl border border-(--line) bg-white p-6 wrap-anywhere">
     {error && <FormMessage type="error">{error}</FormMessage>}
     {row ? <>
@@ -51,6 +67,16 @@ function Review({ params }: Props) {
       </select></label>
       <p><Link href={`/dashboard/candidates/${id}/cv`} target="_blank" rel="noopener noreferrer" prefetch={false} className="underline">Open CV (new tab)</Link></p>
       <CandidateProfile candidateId={id} />
+      {row.delete_after && <p>Scheduled for deletion on or after {new Date(row.delete_after).toLocaleDateString()}.</p>}
+      <div className="space-y-2 border-t border-(--line) pt-4">
+        {confirming ? <>
+          <p>Delete this application for {row.name}, including the private PDF, profile and match? This is permanent.</p>
+          <div className="flex flex-wrap gap-4">
+            <button type="button" className="underline" disabled={saving} onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" className="font-semibold underline" disabled={saving} onClick={() => void erase()}>Permanently delete application</button>
+          </div>
+        </> : <button type="button" className="underline" disabled={saving} onClick={() => setConfirming(true)}>Delete candidate</button>}
+      </div>
     </> : !error && <p>Loading candidate…</p>}
   </section>;
 }

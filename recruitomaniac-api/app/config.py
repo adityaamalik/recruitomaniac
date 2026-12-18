@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_secret_key: SecretStr | None = None
 
+    candidate_retention_days: int = Field(default=180, ge=1)
+
     # Signs login tokens, so nobody can make or change one without it. Required.
     # Keep it secret, and make it long (at least 32 characters) with:
     #   python -c "import secrets; print(secrets.token_urlsafe(32))"

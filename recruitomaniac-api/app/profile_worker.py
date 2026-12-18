@@ -4,14 +4,14 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import match_worker
+from app import match_worker, retention
 from app.ai.candidate_profile import build_profile
 from app.ai.client import AiClients, AiError, get_ai_clients
 from app.cv_storage import read_stored_pages
@@ -92,8 +92,15 @@ def process_one(clients: AiClients) -> bool:
 
 def main():
     clients = get_ai_clients()
+    next_cleanup = datetime.now(UTC)
     while True:
         try:
+            now = datetime.now(UTC)
+            if now >= next_cleanup:
+                _, failures = retention.sweep(apply=True, now=now)
+                next_cleanup = now + (
+                    timedelta(hours=1) if failures else timedelta(days=1)
+                )
             read_cv = process_one(clients)
             matched = match_worker.process_one(clients)
             if not read_cv and not matched:

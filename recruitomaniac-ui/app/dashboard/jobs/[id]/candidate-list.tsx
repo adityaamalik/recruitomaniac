@@ -14,6 +14,7 @@ export type CandidateRow = {
   match_status: string;
   score: number | null;
   rejected_at: string | null;
+  delete_after: string | null;
 };
 
 export function CandidateList({ jobId }: { jobId: string }) {
