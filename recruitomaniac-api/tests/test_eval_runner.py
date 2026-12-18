@@ -47,3 +47,33 @@ def test_results_include_previous_delta(tmp_path):
     path = save(result, tmp_path)
     assert json.loads(path.read_text()) == result
     assert "| ordered_pairs | 13 | +2 |" in path.with_suffix(".md").read_text()
+
+
+def test_feedback_export_rejects_remote_and_redirected_connections():
+    from evals.export_feedback import local_engine
+
+    for url in (
+        "postgresql://user@example.com/demo",
+        "postgresql://user@127.0.0.1/demo?host=example.com",
+    ):
+        with pytest.raises(ValueError, match="local database"):
+            local_engine(url)
+    assert local_engine("postgresql://user@127.0.0.1/demo").url.host == "127.0.0.1"
+
+
+def test_feedback_exports_only_changed_descriptions(empty_tables):
+    from sqlalchemy.orm import Session
+
+    from app.database import engine
+    from evals.export_feedback import cases
+    from tests.helpers import log_in
+    from tests.test_jobs import edit_job, save_job
+
+    owner = log_in("owner@sample.example")
+    job = save_job(owner).json()
+    with Session(engine) as db:
+        assert list(cases(db)) == []
+    assert edit_job(owner, job, title="Revised role").status_code == 200
+    with Session(engine) as db:
+        (result,) = cases(db)
+        assert result["reference"]["title"] == "Revised role"

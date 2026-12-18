@@ -99,6 +99,10 @@ class Job(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    description_edited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
     # The AI call that wrote the first version, to know which model and prompt
     # version made it. Empty for jobs saved before AI calls were recorded.
     # ondelete="SET NULL": if old AI call records are deleted, the job stays.
