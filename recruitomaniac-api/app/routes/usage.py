@@ -30,7 +30,12 @@ def usage(user: LoggedInUser, db: DbSession, response: Response):
             AiCall.feature,
             count,
             count.filter(completed),
-            count.filter(completed, AiCall.succeeded.is_(False)),
+            count.filter(
+                completed,
+                or_(
+                    AiCall.succeeded.is_(False), AiCall.validation == "needs correction"
+                ),
+            ),
             total_cost,
             func.avg(AiCall.duration_ms).filter(completed),
         )
@@ -87,16 +92,26 @@ def usage(user: LoggedInUser, db: DbSession, response: Response):
         .subquery()
     )
 
-    def grouped(column):
-        query = (
-            select(column, func.count(), func.coalesce(func.sum(attribution.c.cost), 0))
+    def grouped(column, entity, label):
+        totals = (
+            select(
+                column.label("id"),
+                func.count().label("calls"),
+                func.coalesce(func.sum(attribution.c.cost), 0).label("cost"),
+            )
             .where(column.is_not(None))
             .group_by(column)
-            .order_by(column)
+            .subquery()
+        )
+        query = (
+            select(totals, label)
+            .join(entity, entity.id == totals.c.id)
+            .where(entity.company_id == user.company_id)
+            .order_by(label, totals.c.id)
         )
         return [
-            {"id": id_, "calls": calls, "cost_usd": cost}
-            for id_, calls, cost in db.execute(query)
+            {"id": id_, "label": title, "calls": calls, "cost_usd": cost}
+            for id_, calls, cost, title in db.execute(query)
         ]
 
     return {
@@ -104,8 +119,16 @@ def usage(user: LoggedInUser, db: DbSession, response: Response):
         "budget_usd": allowance(user.company),
         "committed_usd": reserved_or_spent(db, user.company_id),
         "features": features,
-        "jobs": grouped(attribution.c.job_id),
-        "candidates": grouped(attribution.c.candidate_id),
+        "jobs": grouped(attribution.c.job_id, Job, Job.description["title"].astext),
+        "candidates": grouped(
+            attribution.c.candidate_id,
+            Candidate,
+            func.coalesce(
+                Candidate.application["name"].astext,
+                Candidate.profile["name"].astext,
+                Candidate.original_filename,
+            ),
+        ),
     }
 
 

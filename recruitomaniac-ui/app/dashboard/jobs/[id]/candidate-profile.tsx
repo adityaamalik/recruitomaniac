@@ -26,6 +26,7 @@ type Profile = {
 };
 
 type ReadResult = {
+  budget_paused_at_step?: string;
   profile_status: "pending" | "done" | "failed";
   profile_error: string | null;
   profile: Profile | null;
@@ -105,7 +106,7 @@ export function CandidateProfile({ candidateId }: { candidateId: string }) {
       {busy && <p role="status">Loading profile…</p>}
       {error && <FormMessage type="error">{error}</FormMessage>}
       {result?.profile_status === "pending" && (
-        <p role="status">Waiting for the CV to be read.</p>
+        <p role="status">{result.budget_paused_at_step === "profile" ? "Waiting for company AI budget. The worker will retry automatically." : "Waiting for the CV to be read."}</p>
       )}
       {result?.profile_status === "failed" && (
         <FormMessage type="error">

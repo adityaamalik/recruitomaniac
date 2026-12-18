@@ -51,9 +51,9 @@ def test_budget_pause_preserves_upload_and_resumes_with_trace(
     fake_ai,
     fake_ollama,
 ):
-    candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
     with Session(engine) as db, db.begin():
         db.scalar(select(Company)).monthly_ai_budget_usd = Decimal(0)
+    candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
     requests = fake_ollama(
         local_ollama(
             ollama_reply(PROFILE | {"skills": ["Invented"]}), ollama_reply(PROFILE)
@@ -131,9 +131,16 @@ def test_usage_trace_aggregates_this_month_and_only_the_company(intake):  # noqa
             "average_duration_ms": 50,
         }
     ]
-    assert data["jobs"] == [{"id": job["id"], "calls": 2, "cost_usd": 0.015}]
+    assert data["jobs"] == [
+        {
+            "id": job["id"],
+            "label": job["description"]["title"],
+            "calls": 2,
+            "cost_usd": 0.015,
+        }
+    ]
     assert data["candidates"] == [
-        {"id": str(candidate_id), "calls": 2, "cost_usd": 0.015}
+        {"id": str(candidate_id), "label": "CV.pdf", "calls": 2, "cost_usd": 0.015}
     ]
     assert client.get("/recruiter/ai-usage", headers=other).json()["features"] == []
     path = f"/recruiter/candidates/{candidate_id}/ai-trace"
@@ -143,3 +150,34 @@ def test_usage_trace_aggregates_this_month_and_only_the_company(intake):  # noqa
     assert len(response.json()) == 3 and all(
         "text" not in item for item in response.json()
     )
+
+
+def test_simultaneous_reservations_cannot_overspend(intake):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    with Session(engine) as db, db.begin():
+        company = db.scalar(select(Company))
+        company.monthly_ai_budget_usd = Decimal("0.10")
+        company_id = company.id
+    barrier = Barrier(2)
+
+    def attempt(_):
+        call = {
+            "company_id": company_id,
+            "feature": "candidate_match",
+            "model": "test",
+            "provider": "gemini",
+            "prompt_version": "v1",
+            "attempt": 1,
+        }
+        with budget.account_for():
+            barrier.wait(timeout=5)
+            try:
+                budget.reserve(call, Decimal("0.06"), "match")
+                return True
+            except ai.AiBudgetExceeded:
+                return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(attempt, range(2))) == [False, True]

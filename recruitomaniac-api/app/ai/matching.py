@@ -126,6 +126,7 @@ def compare(
         answer.output.findings, key=lambda finding: finding.requirement_index
     )
     if [f.requirement_index for f in findings] != list(range(len(requirements))):
+        note_validation(answer.call_id, False)
         raise AiUnusableAnswer(
             "The match did not cover every requirement exactly once."
         )

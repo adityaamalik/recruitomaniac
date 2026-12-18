@@ -7,6 +7,7 @@ import { FormMessage } from "../../../_components/ui";
 type MatchReport = {
   status: "pending" | "done" | "failed";
   stale: boolean;
+  budget_paused: boolean;
   result: {
     score: number;
     summary: string;
@@ -44,7 +45,7 @@ export function CandidateMatch({ candidateId }: { candidateId: string }) {
       {busy && <p role="status">Loading match…</p>}
       {error && <FormMessage type="error">{error}</FormMessage>}
       {report?.stale && <p>The last match is out of date.</p>}
-      {report?.status === "pending" && <p>Waiting for the matching worker.</p>}
+      {report?.status === "pending" && <p>{report.budget_paused ? "Waiting for company AI budget. The worker will retry automatically." : "Waiting for the matching worker."}</p>}
       {report?.status === "failed" && <p>The matching worker could not finish.</p>}
       {report?.result && <>
         <p><strong>{report.result.score}% requirement coverage.</strong> {report.result.summary}</p>
