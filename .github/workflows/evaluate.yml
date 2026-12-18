@@ -1,0 +1,52 @@
+name: Fictional AI evaluation
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        required: true
+        options: [cv_extraction, matching, match_explanations, fairness, job_descriptions]
+      prompt_version:
+        description: Optional numeric prompt version
+        type: string
+      max_usd:
+        description: Maximum estimated token cost for this run
+        default: "0"
+        type: string
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    services:
+      ollama:
+        image: ollama/ollama:latest
+        ports: [11434:11434]
+    defaults:
+      run:
+        working-directory: recruitomaniac-api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - run: uv sync --locked
+      - name: Load the local judge
+        run: |
+          curl --fail --retry 4 --retry-connrefused --json '{"name":"qwen3.5:latest","stream":false}' http://127.0.0.1:11434/api/pull
+      - name: Evaluate fictional fixtures
+        env:
+          SUITE: ${{ inputs.suite }}
+          VERSION: ${{ inputs.prompt_version }}
+          LIMIT: ${{ inputs.max_usd }}
+          DATABASE_URL: postgresql://unused@127.0.0.1/unused
+          SECRET_KEY: fictional-evaluations-do-not-use-a-database
+        shell: bash
+        run: |
+          args=("$SUITE" --model ollama/qwen3.5:latest --max-usd "$LIMIT")
+          if [[ -n "$VERSION" ]]; then args+=(--prompt-version "$VERSION"); fi
+          uv run --no-sync python -m evals.run "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fictional-evaluation-results
+          path: recruitomaniac-api/evals/results/

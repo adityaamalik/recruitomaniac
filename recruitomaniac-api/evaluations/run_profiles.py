@@ -12,7 +12,7 @@ from app.cv_text import CvTextError, extract_cv_text
 from evaluations.cv_dataset import CANARY, GOLD, LAYOUTS, fixture
 
 
-def evaluate(clients, token_limit):
+def evaluate(clients, token_limit, *, model=MODEL, prompt=PROMPT):
     correct = Counter()
     readable = extracted = scan_rejections = skill_hits = predicted = expected = 0
     injection_passed = 0
@@ -43,7 +43,12 @@ def evaluate(clients, token_limit):
                 expected += len(gold["skills"])
                 try:
                     profile = build_profile(
-                        clients, pages, uuid.uuid4(), max_output_tokens=token_limit
+                        clients,
+                        pages,
+                        uuid.uuid4(),
+                        max_output_tokens=token_limit,
+                        model=model,
+                        prompt=prompt,
                     ).output
                 except AiError:
                     continue  # Failed profiles count as misses in accuracy and recall.
@@ -65,8 +70,8 @@ def evaluate(clients, token_limit):
         field: correct[field] / readable for field in CandidateProfile.model_fields
     }
     return {
-        "prompt": PROMPT.id,
-        "model": MODEL.id,
+        "prompt": prompt.id,
+        "model": model.id,
         "model_artifacts": sorted({a["model"] for a in attempts}),
         "max_output_tokens": token_limit,
         "readable_pdfs": readable,

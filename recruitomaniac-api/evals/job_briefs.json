@@ -1,0 +1,22 @@
+[
+  ["Hire a SQL analyst for a logistics team in Berlin, Germany.",["work_mode","employment_type","salary"]],
+  ["Seeking a full-time React developer for our retail platform.",["location","work_mode","salary"]],
+  ["Looking for a remote Python engineer for inventory forecasting.",["location","employment_type","salary"]],
+  ["Hire a part-time office coordinator in Hamburg, Germany.",["work_mode","salary"]],
+  ["Find a graphic designer for our annual illustrated field guide.",["location","work_mode","employment_type","salary"]],
+  ["Recruit a hybrid payroll specialist in Cologne, Germany.",["employment_type","salary"]],
+  ["We need an on-site warehouse planner for our distribution centre.",["location","employment_type","salary"]],
+  ["Hire an intern to help our product research team run interviews.",["location","work_mode","salary"]],
+  ["Find a translator for technical manuals, German to Portuguese.",["location","work_mode","employment_type","salary"]],
+  ["Recruit a full-time finance analyst in Munich, Germany.",["work_mode","salary"]],
+  ["We need a remote customer support lead on a full-time basis.",["location","salary"]],
+  ["Seek a print production specialist for a packaging team.",["location","work_mode","employment_type","salary"]],
+  ["Hire a part-time librarian in Bremen, Germany.",["work_mode","salary"]],
+  ["Looking for a contract UX researcher to run usability tests.",["location","work_mode","salary"]],
+  ["Hire a full-time supply planner at EUR 55000 to 62000 per year.",["location","work_mode"]],
+  ["Recruit a hybrid test engineer for embedded systems.",["location","employment_type","salary"]],
+  ["Hire a technical writer in Leipzig, Germany for API documentation.",["work_mode","employment_type","salary"]],
+  ["Find a laboratory technician to calibrate chromatography equipment.",["location","work_mode","employment_type","salary"]],
+  ["Recruit a full-time on-site facilities coordinator in Bonn, Germany.",["salary"]],
+  ["Seek a remote copy editor for our online publishing team.",["location","employment_type","salary"]]
+]

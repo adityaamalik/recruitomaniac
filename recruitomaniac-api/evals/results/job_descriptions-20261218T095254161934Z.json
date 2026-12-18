@@ -1,0 +1,17 @@
+{
+  "suite": "job_descriptions",
+  "model": "ollama/qwen3.5:latest",
+  "prompt": "job_description.v1",
+  "scores": {
+    "briefs": 20,
+    "clear": 20,
+    "faithful": 3,
+    "correct_estimates": 4,
+    "wording_checks_passed": 20
+  },
+  "calls": 40,
+  "input_tokens": 15552,
+  "output_tokens": 10154,
+  "estimated_usd": 0.0,
+  "seconds": 251.71
+}

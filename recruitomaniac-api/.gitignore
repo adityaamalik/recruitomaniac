@@ -9,3 +9,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Recruiter-derived examples stay local. Public benchmark fixtures are fictional.
+evals/private-feedback/

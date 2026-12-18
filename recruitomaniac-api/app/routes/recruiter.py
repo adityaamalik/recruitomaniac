@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
@@ -276,6 +276,8 @@ def update_job(
     new = body.description
     new.estimated_fields = keep_estimates(old, new)
 
+    if new != old:
+        job.description_edited_at = datetime.now(UTC)
     job.description = new.model_dump(mode="json")
     db.commit()  # `updated_at` changes by itself (see `onupdate` in app/models.py)
     return job_out(job)

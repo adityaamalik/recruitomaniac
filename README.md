@@ -77,3 +77,14 @@ Each `.env.example` explains where to find the values.
 - **AI evaluation and budgets.** Measure model quality and cost, publish evaluation results, and give each company a usage page and monthly AI budget. [Evaluations #30](https://github.com/adityaamalik/recruitomaniac/issues/30) · [Usage and budgets #31](https://github.com/adityaamalik/recruitomaniac/issues/31)
 
 The longer-term hiring workflow includes scheduling interviews and having the hiring team make the final decision.
+
+## AI evaluation results
+
+| Fictional benchmark | Result |
+|---|---|
+| CV text and profile extraction | 6/6 readable PDFs recovered, 2/2 image-only scans identified |
+| Candidate ranking | 63/65 within-role orderings agreed with reference labels |
+| Match explanations | Local Qwen supported 86/90 claims |
+| Job descriptions | 20/20 judged clear, 3/20 judged faithful, 4/20 marked every estimated field correctly |
+
+The release measurements, limitations and commands are in the [AI engineering notes](docs/ai-engineering.md).
