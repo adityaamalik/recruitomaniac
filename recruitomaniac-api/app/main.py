@@ -12,6 +12,7 @@ from app.routes import (
     openings,
     profiles,
     recruiter,
+    usage,
 )
 
 # `app` is our server. Every URL (route) we create is attached to it.
@@ -49,6 +50,7 @@ app.include_router(applications.router)
 app.include_router(profiles.router)
 app.include_router(candidate_review.router)
 app.include_router(recruiter.router)
+app.include_router(usage.router)
 
 
 # This runs when someone sends a GET request to "/".

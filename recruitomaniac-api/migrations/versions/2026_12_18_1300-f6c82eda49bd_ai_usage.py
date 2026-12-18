@@ -21,13 +21,21 @@ def upgrade():
             name, "ai_calls", table, [field], ["id"], ondelete="SET NULL"
         )
     op.create_index("ix_ai_calls_candidate_id", "ai_calls", ["candidate_id"])
+    op.add_column("ai_calls", sa.Column("operation_id", sa.Uuid()))
     op.add_column("ai_calls", sa.Column("step", sa.String()))
     op.add_column("ai_calls", sa.Column("validation", sa.String()))
     op.add_column("ai_calls", sa.Column("reserved_usd", sa.Numeric(12, 6)))
 
 
 def downgrade():
-    for field in ("reserved_usd", "validation", "step", "job_id", "candidate_id"):
+    for field in (
+        "reserved_usd",
+        "validation",
+        "step",
+        "operation_id",
+        "job_id",
+        "candidate_id",
+    ):
         op.drop_column("ai_calls", field)
     op.drop_column("candidates", "budget_paused_at_step")
     op.drop_column("companies", "monthly_ai_budget_usd")

@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.accounts import LoggedInUser
 from app.ai.budget import account_for
@@ -195,6 +195,22 @@ def create_job(body: JobCreate, user: LoggedInUser, db: DbSession) -> JobOut:
         ai_call_id=body.ai_call_id,
     )
     db.add(job)
+    if body.ai_call_id is not None:
+        db.flush()
+        same_generation = (
+            AiCall.operation_id == ai_call.operation_id
+            if ai_call.operation_id
+            else AiCall.id == ai_call.id
+        )
+        db.execute(
+            update(AiCall)
+            .where(
+                AiCall.company_id == user.company_id,
+                same_generation,
+                AiCall.job_id.is_(None),
+            )
+            .values(job_id=job.id)
+        )
     db.commit()
     return job_out(job)
 

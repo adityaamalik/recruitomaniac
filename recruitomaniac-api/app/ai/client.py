@@ -312,6 +312,10 @@ def ask_ai[Output: BaseModel](
                 "prompt_version": prompt.id,
                 "attempt": attempt,
             }
+            if current_model.provider == "gemini" and clients.gemini is None:
+                raise AiUnavailable(
+                    "The AI is not set up. Add GEMINI_API_KEY to the worker or API."
+                )
             if budget.scope.get() is not None:
                 size = 1024 + sum(
                     len(value.encode())

@@ -17,6 +17,7 @@ from app.models import AiCall, Candidate, Company
 
 @dataclass(frozen=True)
 class Scope:
+    operation_id: uuid.UUID
     candidate_id: uuid.UUID | None
     job_id: uuid.UUID | None
 
@@ -26,7 +27,7 @@ scope: ContextVar[Scope | None] = ContextVar("ai_budget_scope", default=None)
 
 @contextmanager
 def account_for(*, candidate_id=None, job_id=None):
-    token = scope.set(Scope(candidate_id, job_id))
+    token = scope.set(Scope(uuid.uuid4(), candidate_id, job_id))
     try:
         yield
     finally:
@@ -89,6 +90,7 @@ def reserve(call, upper, step):
             candidate_id=context.candidate_id,
             job_id=job_id,
             step=step,
+            operation_id=context.operation_id,
             reserved_usd=upper,
             succeeded=False,
             error="Awaiting provider",

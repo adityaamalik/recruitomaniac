@@ -216,6 +216,7 @@ class AiCall(Base):
             "jobs.id", name="fk_ai_calls_job_trace", use_alter=True, ondelete="SET NULL"
         )
     )
+    operation_id: Mapped[uuid.UUID | None]
     step: Mapped[str | None]
     validation: Mapped[str | None]
     reserved_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))

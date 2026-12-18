@@ -85,3 +85,61 @@ def test_budget_pause_preserves_upload_and_resumes_with_trace(
             ("repair 1", "passed"),
         ]
         assert all(c.job_id == row.job_id and c.cost_usd == 0 for c in calls)
+
+
+def test_usage_trace_aggregates_this_month_and_only_the_company(intake):  # noqa: F811
+    from tests.helpers import client, log_in
+
+    owner, job = intake
+    other = log_in("owner@other.example")
+    candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
+    with Session(engine) as db, db.begin():
+        row = db.get(Candidate, candidate_id)
+        shared = {
+            "company_id": row.company_id,
+            "candidate_id": row.id,
+            "job_id": row.job_id,
+            "feature": "candidate_match",
+            "model": "test",
+            "provider": "gemini",
+            "prompt_version": "v1",
+            "attempt": 1,
+        }
+        db.add_all(
+            [
+                AiCall(
+                    **shared, succeeded=True, cost_usd=Decimal("0.015"), duration_ms=80
+                ),
+                AiCall(**shared, succeeded=False, error="429", duration_ms=20),
+                AiCall(
+                    **shared,
+                    succeeded=True,
+                    cost_usd=Decimal("0.015"),
+                    duration_ms=20,
+                    created_at=budget.month_start() - timedelta(days=1),
+                ),
+            ]
+        )
+    data = client.get("/recruiter/ai-usage", headers=owner).json()
+    assert data["features"] == [
+        {
+            "feature": "candidate_match",
+            "calls": 2,
+            "completed": 2,
+            "cost_usd": 0.015,
+            "failure_rate": 0.5,
+            "average_duration_ms": 50,
+        }
+    ]
+    assert data["jobs"] == [{"id": job["id"], "calls": 2, "cost_usd": 0.015}]
+    assert data["candidates"] == [
+        {"id": str(candidate_id), "calls": 2, "cost_usd": 0.015}
+    ]
+    assert client.get("/recruiter/ai-usage", headers=other).json()["features"] == []
+    path = f"/recruiter/candidates/{candidate_id}/ai-trace"
+    assert client.get(path, headers=other).status_code == 404
+    response = client.get(path, headers=owner)
+    assert response.headers["cache-control"] == "private, no-store"
+    assert len(response.json()) == 3 and all(
+        "text" not in item for item in response.json()
+    )

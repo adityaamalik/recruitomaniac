@@ -4,7 +4,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.accounts import LoggedInUser
@@ -17,6 +17,9 @@ router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
 
 
 class ProfileRead(BaseModel):
+    budget_paused_at_step: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     profile_status: Literal["pending", "done", "failed"]
     profile_error: str | None
     profile: CandidateProfile | None
@@ -63,7 +66,12 @@ def match_report(db: DbSession, row: Candidate) -> dict:
     if row.match_result is not None:
         _, current_key = match_inputs(db, row)
         stale = row.match_key != current_key
-    return {"status": row.match_status, "stale": stale, "result": row.match_result}
+    return {
+        "status": row.match_status,
+        "stale": stale,
+        "result": row.match_result,
+        "budget_paused": row.budget_paused_at_step == "match",
+    }
 
 
 @router.get("/{candidate_id}/match")
