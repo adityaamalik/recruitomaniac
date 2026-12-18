@@ -1,0 +1,87 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import profile_worker
+from app.ai import budget
+from app.ai import client as ai
+from app.database import engine
+from app.models import AiCall, Candidate, Company
+from tests.helpers import local_ollama, ollama_reply
+from tests.test_candidate_profile import PROFILE
+from tests.test_cv_text import SKILLS, make_pdf
+from tests.test_profile_worker import intake, recruiter_upload  # noqa: F401
+
+
+def test_overlapping_requests_respect_the_outstanding_reservation(intake):  # noqa: F811
+    with Session(engine) as db, db.begin():
+        company = db.scalar(select(Company))
+        company.monthly_ai_budget_usd = Decimal("0.10")
+        company_id = company.id
+    call = {
+        "company_id": company_id,
+        "feature": "test",
+        "provider": "gemini",
+        "model": "test",
+        "prompt_version": "v1",
+        "attempt": 1,
+    }
+    with budget.account_for():
+        first = budget.reserve(call, Decimal(".08"), "match")
+        with pytest.raises(ai.AiBudgetExceeded):
+            budget.reserve(call, Decimal(".03"), "match")
+        ai.save_call(
+            reservation=first,
+            **call,
+            succeeded=True,
+            error=None,
+            cost_usd=Decimal(".01"),
+            duration_ms=1,
+        )
+        assert budget.reserve(call, Decimal(".09"), "match")
+        with pytest.raises(ai.AiBudgetExceeded):
+            budget.reserve(call, Decimal(".000001"), "match")
+
+
+def test_budget_pause_preserves_upload_and_resumes_with_trace(
+    intake,  # noqa: F811
+    fake_ai,
+    fake_ollama,
+):
+    candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
+    with Session(engine) as db, db.begin():
+        db.scalar(select(Company)).monthly_ai_budget_usd = Decimal(0)
+    requests = fake_ollama(
+        local_ollama(
+            ollama_reply(PROFILE | {"skills": ["Invented"]}), ollama_reply(PROFILE)
+        )
+    )
+    assert profile_worker.process_one(fake_ai)
+    assert not profile_worker.process_one(fake_ai)
+    assert not any(r.method == "POST" for r in requests)
+    with Session(engine) as db, db.begin():
+        candidate = db.get(Candidate, candidate_id)
+        assert (
+            candidate.profile_status == "pending"
+            and candidate.budget_paused_at_step == "profile"
+        )
+        assert candidate.storage_path and db.scalar(select(AiCall.id)) is None
+        candidate.profile_claim_until = datetime.now(UTC) - timedelta(seconds=1)
+        db.scalar(select(Company)).monthly_ai_budget_usd = Decimal(1)
+    assert profile_worker.process_one(fake_ai)
+    with Session(engine) as db:
+        row = db.get(Candidate, candidate_id)
+        assert row.profile_status == "done" and row.budget_paused_at_step is None
+        calls = db.scalars(
+            select(AiCall)
+            .where(AiCall.candidate_id == candidate_id)
+            .order_by(AiCall.created_at)
+        ).all()
+        assert [(c.step, c.validation) for c in calls] == [
+            ("read profile", "needs correction"),
+            ("repair 1", "passed"),
+        ]
+        assert all(c.job_id == row.job_id and c.cost_usd == 0 for c in calls)

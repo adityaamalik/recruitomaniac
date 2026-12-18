@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.accounts import LoggedInUser
+from app.ai.budget import account_for
 from app.ai.client import AiClientsDep, available_models, choose_model
 from app.ai.job_description import (
     EstimatedField,
@@ -159,7 +160,10 @@ def generate(
     body: GenerateRequest, user: LoggedInUser, ai: AiClientsDep
 ) -> GeneratedJobDescription:
     model = choose_model(available_models(ai), wanted_id=body.model)
-    answer = generate_job_description(ai, model, body.brief, company_id=user.company_id)
+    with account_for():
+        answer = generate_job_description(
+            ai, model, body.brief, company_id=user.company_id
+        )
     return GeneratedJobDescription(ai_call_id=answer.call_id, description=answer.output)
 
 

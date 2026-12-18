@@ -36,6 +36,7 @@ class Company(Base):
     # A random ID, made by Python when the company is created.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str]
+    monthly_ai_budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     # The part after "@" in its users' emails, e.g. "acme.de". `unique=True` means
     # two companies can never have the same domain.
     domain: Mapped[str] = mapped_column(unique=True)
@@ -167,6 +168,7 @@ class Candidate(Base):
     storage_path: Mapped[str] = mapped_column(unique=True)
     status: Mapped[str] = mapped_column(server_default="new")
     rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    budget_paused_at_step: Mapped[str | None]
     match_status: Mapped[str] = mapped_column(server_default="pending")
     match_result: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True)
@@ -200,6 +202,23 @@ class AiCall(Base):
     company_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("companies.id"), index=True
     )
+    candidate_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "candidates.id",
+            name="fk_ai_calls_candidate_trace",
+            use_alter=True,
+            ondelete="SET NULL",
+        ),
+        index=True,
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "jobs.id", name="fk_ai_calls_job_trace", use_alter=True, ondelete="SET NULL"
+        )
+    )
+    step: Mapped[str | None]
+    validation: Mapped[str | None]
+    reserved_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     # What it was for, such as "job_description".
     feature: Mapped[str]
     # Where the model ran: "gemini" (Google's servers) or "ollama" (this computer).

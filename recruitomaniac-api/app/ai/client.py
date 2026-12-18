@@ -31,6 +31,7 @@ from google import genai
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
+from app.ai import budget
 from app.ai.providers import gemini, ollama
 from app.ai.providers.common import ProviderError, Reply
 from app.config import settings
@@ -61,6 +62,10 @@ class AiError(Exception):
 
 class AiUnavailable(AiError):
     """No model could be used: none set up, an error, or still failing after retries."""
+
+
+class AiBudgetExceeded(AiError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
 
 
 class AiUnusableAnswer(AiError):
@@ -230,13 +235,24 @@ def models_to_try(model: AiModel) -> list[AiModel]:
     return models
 
 
-def save_call(**columns) -> uuid.UUID:
+def save_call(reservation=None, **columns) -> uuid.UUID:
     """Save one attempt in `ai_calls` and return its ID.
 
     It uses its own database session and saves right away, so the record is kept
     even when the route fails afterwards, and it never saves the route's changes
     by accident.
     """
+    if reservation is not None:
+        with Session(engine) as session, session.begin():
+            row = session.get(AiCall, reservation)
+            for name, value in columns.items():
+                setattr(row, name, value)
+            # A timeout could still have incurred a charge. Keep its reservation
+            # until month end unless usage is known or the provider refused it.
+            error = columns.get("error") or ""
+            if columns.get("cost_usd") is not None or error[:1] == "4":
+                row.reserved_usd = None
+        return reservation
     call_id = uuid.uuid4()
     with Session(engine) as session:
         session.add(AiCall(id=call_id, **columns))
@@ -265,6 +281,7 @@ def ask_ai[Output: BaseModel](
     response_model: type[Output],
     max_output_tokens: int,
     company_id: uuid.UUID,
+    step: str | None = None,
 ) -> AiAnswer[Output]:
     """Ask a model, and get back an answer in the format of `response_model`.
 
@@ -295,6 +312,17 @@ def ask_ai[Output: BaseModel](
                 "prompt_version": prompt.id,
                 "attempt": attempt,
             }
+            if budget.scope.get() is not None:
+                size = 1024 + sum(
+                    len(value.encode())
+                    for value in (
+                        text,
+                        prompt.text,
+                        response_model.model_json_schema().__repr__(),
+                    )
+                )
+                upper = cost_usd(current_model, size, max_output_tokens)
+                call["reservation"] = budget.reserve(call, upper, step or feature)
             started = time.perf_counter()
 
             try:
