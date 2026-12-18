@@ -13,9 +13,33 @@ from app.config import settings
 
 PROMPT = load_prompt("candidate_match", version=1)
 WORDS = re.compile(r"[\w]+(?:[./-][\w]+)*(?:\+\+|#)?")
-STOP_WORDS = set(
-    "a an and as at by for from in of on or the to with experience years year strong knowledge ability proficiency skills using required".split()
-)
+STOP_WORDS = {
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "by",
+    "for",
+    "from",
+    "in",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "with",
+    "experience",
+    "years",
+    "year",
+    "strong",
+    "knowledge",
+    "ability",
+    "proficiency",
+    "skills",
+    "using",
+    "required",
+}
 
 
 def matching_input(description: dict, profile: dict) -> dict:

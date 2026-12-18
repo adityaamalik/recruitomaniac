@@ -43,7 +43,9 @@ def test_checks_every_claim_and_bounds_cost(fake_gemini, fake_ai, monkeypatch):
         good[:1],
         [good[0], good[1] | {"supported": True, "evidence": ["made up"]}],
     ]:
-        sent = fake_gemini(lambda _: gemini_reply({"findings": findings}))
+        sent = fake_gemini(
+            lambda _, findings=findings: gemini_reply({"findings": findings})
+        )
         if findings == good:
             result, _ = compare(fake_ai, payload, uuid.uuid4())
             assert result["score"] == 50

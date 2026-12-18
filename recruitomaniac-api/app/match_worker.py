@@ -1,0 +1,67 @@
+"""Process one completed profile at a time alongside the profile worker."""
+
+from datetime import timedelta
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import Session
+
+from app.ai.client import AiClients, AiError
+from app.ai.matching import compare, match_key, matching_input
+from app.database import engine
+from app.models import Candidate, Job, Opening
+
+
+def match_inputs(db: Session, candidate: Candidate) -> tuple[dict, str]:
+    # The applicant responded to a published snapshot. Private edits only
+    # affect recruiter uploads tied directly to the saved JD.
+    source = (
+        db.get(Opening, candidate.opening_id)
+        if candidate.opening_id
+        else db.get(Job, candidate.job_id)
+    )
+    description = source.description
+    payload = matching_input(description, candidate.profile)
+    return payload, match_key(description, payload)
+
+
+def process_one(clients: AiClients) -> bool:
+    with Session(engine) as db, db.begin():
+        row = db.scalar(
+            select(Candidate)
+            .where(
+                Candidate.profile_status == "done",
+                Candidate.match_status == "pending",
+                or_(
+                    Candidate.match_claim_until.is_(None),
+                    Candidate.match_claim_until <= func.now(),
+                ),
+            )
+            .order_by(Candidate.created_at, Candidate.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if row is None:
+            return False
+        payload, key = match_inputs(db, row)
+        candidate_id, company_id = row.id, row.company_id
+        until = db.scalar(select(func.now())) + timedelta(minutes=30)
+        row.match_claim_until = until
+
+    try:
+        result, call_id = compare(clients, payload, company_id)
+        values = {
+            "match_status": "done",
+            "match_result": result,
+            "match_key": key,
+            "match_call_id": call_id,
+        }
+    except AiError:
+        # Keep the last complete report while a recruiter retries a failed refresh.
+        values = {"match_status": "failed"}
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(Candidate)
+            .where(Candidate.id == candidate_id, Candidate.match_claim_until == until)
+            .values(match_claim_until=None, **values)
+        )
+    return True

@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import match_worker
 from app.ai.candidate_profile import build_profile
 from app.ai.client import AiClients, AiError, get_ai_clients
 from app.cv_storage import read_stored_pages
@@ -93,7 +94,9 @@ def main():
     clients = get_ai_clients()
     while True:
         try:
-            if not process_one(clients):
+            read_cv = process_one(clients)
+            matched = match_worker.process_one(clients)
+            if not read_cv and not matched:
                 time.sleep(3)
         except SQLAlchemyError as error:
             logger.error("Profile database unavailable: %s", type(error).__name__)
