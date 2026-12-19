@@ -19,6 +19,7 @@ def test_match_sources_reuse_stale_retries_and_ownership(
     fake_ai,
     fake_ollama,
     fake_gemini,
+    monkeypatch,
 ):
     owner, job = intake
     uploaded = recruiter_upload(intake, make_pdf(SKILLS))
@@ -34,6 +35,9 @@ def test_match_sources_reuse_stale_retries_and_ownership(
     fake_ollama(local_ollama(ollama_reply(PROFILE), ollama_reply(PROFILE)))
     for _ in range(2):
         assert profile_worker.process_one(fake_ai)
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "ai_environment", "hosted")
     sent = fake_gemini(
         lambda _: gemini_reply(
             {

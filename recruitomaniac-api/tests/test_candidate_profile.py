@@ -96,3 +96,72 @@ def test_experience_needs_source_evidence_before_storage(
     assert sum(r.method == "POST" for r in requests) == 3
     assert result.output.years_of_experience == 4
     assert "experience_evidence" not in result.output.model_dump()
+
+
+def employment(start, end):
+    return {
+        "company": "Fictional employer",
+        "title": "Analyst",
+        "start": start,
+        "end": end,
+        "summary": "Reporting.",
+    }
+
+
+def test_persistent_reversed_dates_keep_verified_profile_with_warning(
+    fake_ai,
+    fake_ollama,
+    monkeypatch,
+):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    proposal = PROFILE | {
+        "work_history": [employment("2019", "2020"), employment("2024-09", "2022-03")]
+    }
+    requests = fake_ollama(local_ollama(*(ollama_reply(proposal) for _ in range(3))))
+    result = build_profile(
+        fake_ai, ["SQL. Fictional employer. Analyst."], uuid.uuid4()
+    ).output
+    assert sum(r.method == "POST" for r in requests) == 3
+    assert result.skills == ["SQL"]
+    assert result.work_history[0].start == "2019"
+    assert result.work_history[1].start is None and result.work_history[1].end is None
+    assert result.work_history[1].company == "Fictional employer"
+    assert "Dates have been omitted" in result.work_history[1].date_warning
+    assert "date_warning" not in result.work_history[0].model_dump(mode="json")
+
+
+def test_date_fallback_does_not_accept_other_invalid_fields(
+    fake_ai, fake_ollama, monkeypatch
+):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    proposal = PROFILE | {
+        "skills": ["Invented"],
+        "work_history": [employment("2024", "2020")],
+    }
+    fake_ollama(local_ollama(*(ollama_reply(proposal) for _ in range(3))))
+    with pytest.raises(client.AiUnusableAnswer):
+        build_profile(fake_ai, ["SQL"], uuid.uuid4())
+
+
+def test_model_can_correct_dates_from_the_cv_before_fallback(
+    fake_ai, fake_ollama, monkeypatch
+):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    wrong = PROFILE | {"work_history": [employment("2024", "2022")]}
+    fixed = PROFILE | {"work_history": [employment("2022", "2024")]}
+    requests = fake_ollama(local_ollama(ollama_reply(wrong), ollama_reply(fixed)))
+    result = build_profile(
+        fake_ai, ["SQL. Fictional employer. Analyst 2022–2024."], uuid.uuid4()
+    ).output
+    assert sum(r.method == "POST" for r in requests) == 2
+    assert result.work_history[0].start == "2022"
+    assert result.work_history[0].date_warning is None
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [("2024", "2024-01"), ("2024-12", "2024"), ("2024-02", "2024-02"), ("2024", None)],
+)
+def test_partial_equal_and_ongoing_dates_are_accepted(start, end):
+    profile = CandidateProfile(**(PROFILE | {"work_history": [employment(start, end)]}))
+    assert profile_errors(profile, ["SQL"]) == []

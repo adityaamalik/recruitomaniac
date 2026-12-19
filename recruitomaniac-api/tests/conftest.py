@@ -36,6 +36,8 @@ os.environ["GEMINI_FALLBACK_MODEL"] = ""
 # Tests never use your Ollama either: nothing answers at this address.
 os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ["DEFAULT_AI_MODEL"] = ""
+os.environ["AI_ENVIRONMENT"] = "local"
+os.environ["CANDIDATE_WORKER_ENABLED"] = "false"
 os.environ["AI_MAX_ATTEMPTS"] = "2"
 os.environ["AI_RETRY_WAIT_SECONDS"] = "0"
 

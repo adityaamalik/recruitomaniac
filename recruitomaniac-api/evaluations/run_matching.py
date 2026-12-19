@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from app.ai.client import AiModel, ask_ai, get_ai_clients, load_prompt
 from app.ai.matching import compare, matching_input
-from app.config import settings
+from app.ai.runtime import processing_model
 
 FIXTURES = Path(__file__).with_name("matching_cases.json")
 JUDGE = load_prompt("match_judge", 1)
@@ -102,7 +102,7 @@ def evaluate(clients, groups=None, **comparison_options):
     return {
         "model": comparison_options["model"].id
         if "model" in comparison_options
-        else settings.gemini_model,
+        else processing_model().id,
         "judge": "qwen3.5:latest",
         "pairs": cases,
         "ordered_pairs": ordered,

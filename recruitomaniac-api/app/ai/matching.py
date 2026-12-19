@@ -9,10 +9,10 @@ from difflib import SequenceMatcher
 from pydantic import BaseModel, Field
 
 from app.ai.budget import note_validation
-from app.ai.client import AiClients, AiModel, AiUnusableAnswer, ask_ai, load_prompt
-from app.config import settings
+from app.ai.client import AiClients, AiUnusableAnswer, ask_ai, load_prompt
+from app.ai.runtime import processing_model
 
-PROMPT = load_prompt("candidate_match", version=1)
+PROMPT = load_prompt("candidate_match", version=2)
 WORDS = re.compile(r"[\w]+(?:[./-][\w]+)*(?:\+\+|#)?")
 STOP_WORDS = {
     "a",
@@ -85,8 +85,7 @@ def match_key(description: dict, payload: dict) -> str:
         description,
         payload,
         PROMPT.id,
-        settings.gemini_model,
-        settings.gemini_fallback_model,
+        processing_model().id,
     ]
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
@@ -95,6 +94,7 @@ class Finding(BaseModel):
     requirement_index: int = Field(ge=0)
     supported: bool
     evidence: list[str]
+    reason: str = Field(default="", max_length=600)
 
 
 class Assessment(BaseModel):
@@ -113,7 +113,7 @@ def compare(
     # context cache. Short descriptions may fall below the provider's threshold.
     answer = ask_ai(
         clients,
-        model or AiModel("gemini", settings.gemini_model),
+        model or processing_model(),
         feature="candidate_match",
         prompt=prompt,
         text=json.dumps(payload),
@@ -145,6 +145,12 @@ def compare(
                 "requirement": requirements[index],
                 "supported": finding.supported,
                 "evidence": finding.evidence,
+                "reason": finding.reason
+                or (
+                    "The cited profile evidence supports this requirement."
+                    if finding.supported
+                    else "The profile does not establish all parts of this requirement."
+                ),
             }
         )
     note_validation(answer.call_id, True)
