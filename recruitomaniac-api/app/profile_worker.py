@@ -1,10 +1,11 @@
 """Run with python -m app.profile_worker alongside the API."""
 
 import logging
-import time
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from threading import Event, Thread
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
@@ -15,6 +16,8 @@ from app import match_worker, retention
 from app.ai.budget import account_for
 from app.ai.candidate_profile import build_profile
 from app.ai.client import AiBudgetExceeded, AiClients, AiError, get_ai_clients
+from app.ai.runtime import processing_model
+from app.config import settings
 from app.cv_storage import read_stored_pages
 from app.cv_text import CvTextError
 from app.database import engine
@@ -64,7 +67,9 @@ def process_one(clients: AiClients) -> bool:
     try:
         pages = read_stored_pages(claim.path)
         with account_for(candidate_id=claim.id):
-            answer = build_profile(clients, pages, claim.company_id)
+            answer = build_profile(
+                clients, pages, claim.company_id, model=processing_model()
+            )
         values = {
             "profile_status": "done",
             "profile": answer.output.model_dump(mode="json"),
@@ -99,10 +104,9 @@ def process_one(clients: AiClients) -> bool:
     return True
 
 
-def main():
-    clients = get_ai_clients()
+def run(stop: Event, clients: AiClients):
     next_cleanup = datetime.now(UTC)
-    while True:
+    while not stop.is_set():
         try:
             now = datetime.now(UTC)
             if now >= next_cleanup:
@@ -113,10 +117,39 @@ def main():
             read_cv = process_one(clients)
             matched = match_worker.process_one(clients)
             if not read_cv and not matched:
-                time.sleep(3)
-        except SQLAlchemyError as error:
-            logger.error("Profile database unavailable: %s", type(error).__name__)
-            time.sleep(10)
+                stop.wait(1)
+        except (
+            SQLAlchemyError,
+            HTTPException,
+            ValueError,
+            TypeError,
+            KeyError,
+        ) as error:
+            logger.error("Candidate processing unavailable: %s", type(error).__name__)
+            stop.wait(10)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if not settings.candidate_worker_enabled:
+        yield
+        return
+    stop = Event()
+    # DB leases coordinate replicas and survive restarts. Inference stays off the
+    # request thread so applying returns as soon as the PDF and row are saved.
+    thread = Thread(target=run, args=(stop, get_ai_clients()), daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        # A provider may be mid-call. Its durable lease can be recovered after
+        # restart if the process exits before that request finishes.
+        thread.join(timeout=1)
+
+
+def main():
+    run(Event(), get_ai_clients())
 
 
 if __name__ == "__main__":

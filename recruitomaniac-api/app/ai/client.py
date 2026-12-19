@@ -141,7 +141,10 @@ class AiClients:
 @cache  # create the clients once, then reuse them for every request
 def get_ai_clients() -> AiClients:
     """Give a route the AI clients. Tests replace them with fake ones."""
-    return AiClients(gemini=gemini.make_client(), ollama=ollama.make_client())
+    return AiClients(
+        gemini=gemini.make_client() if settings.ai_environment == "hosted" else None,
+        ollama=ollama.make_client(),
+    )
 
 
 # Add `ai: AiClientsDep` to a route's parameters to get the clients.
@@ -154,9 +157,11 @@ def available_models(clients: AiClients) -> list[AiModel]:
     Local models are the ones installed in Ollama, if it's running. Gemini is
     listed when there's a GEMINI_API_KEY.
     """
-    models = [
-        AiModel("ollama", name) for name in ollama.installed_models(clients.ollama)
-    ]
+    models = []
+    if settings.ai_environment == "local":
+        models = [
+            AiModel("ollama", name) for name in ollama.installed_models(clients.ollama)
+        ]
     if clients.gemini is not None:
         models.append(AiModel("gemini", settings.gemini_model))
     return models

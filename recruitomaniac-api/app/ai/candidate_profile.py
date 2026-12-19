@@ -139,15 +139,17 @@ def build_profile(
     prompt=PROMPT,
 ) -> AiAnswer[CandidateProfile]:
     # The tag can be updated in place. Record the installed artifact with each attempt.
-    inventory = model_inventory(clients.ollama)
-    digest = next(
-        (item.get("digest") for item in inventory if item["name"] == model.name), None
-    )
-    if not digest:
-        raise AiUnavailable(
-            "The worker cannot find the installed qwen3.5:latest model. Check Ollama and retry."
+    if model.is_local:
+        inventory = model_inventory(clients.ollama)
+        digest = next(
+            (item.get("digest") for item in inventory if item["name"] == model.name),
+            None,
         )
-    model = AiModel("ollama", model.name, digest)
+        if not digest:
+            raise AiUnavailable(
+                f"The worker cannot find {model.name}. Start Ollama and install the model, then retry."
+            )
+        model = AiModel("ollama", model.name, digest)
     payload = {"cv_pages": pages}
     for correction in range(3):  # Initial read and at most two corrections.
         try:

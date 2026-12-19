@@ -71,6 +71,8 @@ def match_report(db: DbSession, row: Candidate) -> dict:
         "stale": stale,
         "result": row.match_result,
         "budget_paused": row.budget_paused_at_step == "match",
+        "profile_status": row.profile_status,
+        "profile_error": row.profile_error,
     }
 
 

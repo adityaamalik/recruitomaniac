@@ -1,0 +1,102 @@
+import time
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import cv_storage, profile_worker
+from app.ai import client as ai
+from app.config import settings
+from app.database import engine
+from app.main import app
+from app.models import AiCall, Candidate
+from tests.helpers import gemini_reply, local_ollama, log_in, ollama_reply
+from tests.test_applications import store, submit  # noqa: F401
+from tests.test_candidate_profile import PROFILE
+from tests.test_cv_text import SKILLS, make_pdf
+from tests.test_openings import publish, ready_job
+
+
+@pytest.mark.parametrize("environment", ["local", "hosted"])
+def test_application_is_processed_by_api_lifecycle(
+    store,  # noqa: F811
+    monkeypatch,
+    fake_ai,
+    fake_ollama,
+    fake_gemini,
+    environment,
+):
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(settings, "ai_environment", environment)
+    monkeypatch.setattr(settings, "candidate_worker_enabled", True)
+    monkeypatch.setattr(profile_worker, "get_ai_clients", lambda: fake_ai)
+    monkeypatch.setattr(cv_storage, "open_cv_storage", lambda: nullcontext(store))
+    owner = log_in("owner@sample.example")
+    job = ready_job(owner)
+    opening = publish(owner, job, ["willing_to_relocate"]).json()["id"]
+    findings = {
+        "findings": [
+            {"requirement_index": i, "supported": False, "evidence": []}
+            for i in range(len(job["description"]["requirements"]))
+        ]
+    }
+    if environment == "local":
+        requests = fake_ollama(
+            local_ollama(ollama_reply(PROFILE), ollama_reply(findings))
+        )
+        remote = fake_gemini(lambda _: pytest.fail("Local processing contacted Gemini"))
+    else:
+        replies = iter([gemini_reply(PROFILE), gemini_reply(findings)])
+        requests = fake_gemini(lambda _: next(replies))
+        remote = fake_ollama(
+            lambda _: pytest.fail("Hosted processing contacted Ollama")
+        )
+
+    candidate_id = uuid.uuid4()
+    with TestClient(app):
+        assert (
+            submit(
+                opening, submission=candidate_id, document=make_pdf(SKILLS)
+            ).status_code
+            == 204
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with Session(engine) as db:
+                row = db.get(Candidate, candidate_id)
+                if row.match_status == "done":
+                    assert (
+                        row.profile_status == "done" and row.match_result["score"] == 0
+                    )
+                    calls = db.scalars(
+                        select(AiCall).where(AiCall.candidate_id == row.id)
+                    ).all()
+                    assert {c.provider for c in calls} == {
+                        "ollama" if environment == "local" else "gemini"
+                    }
+                    break
+            time.sleep(0.05)
+        else:
+            pytest.fail("The application did not finish in the background.")
+    assert len([r for r in requests if r.method == "POST"]) == 2
+    assert remote == []
+
+
+def test_local_runtime_ignores_configured_gemini_key(monkeypatch):
+    monkeypatch.setattr(settings, "ai_environment", "local")
+    monkeypatch.setattr(settings, "gemini_api_key", "fictional-key")
+    monkeypatch.setattr(
+        ai.gemini,
+        "make_client",
+        lambda: pytest.fail("Gemini must stay disabled locally"),
+    )
+    ai.get_ai_clients.cache_clear()
+    try:
+        clients = ai.get_ai_clients()
+        assert clients.gemini is None
+        clients.ollama.close()
+    finally:
+        ai.get_ai_clients.cache_clear()
