@@ -11,6 +11,7 @@ type Employment = {
   start: string | null;
   end: string | null;
   summary: string | null;
+  date_warning?: string;
 };
 
 type Profile = {
@@ -61,6 +62,7 @@ function ProfileFields({ profile }: { profile: Profile }) {
               <li key={index}>
                 <p>{[job.title, job.company].filter(Boolean).join(" · ")}</p>
                 <p>{[job.start, job.end].filter(Boolean).join(" – ")}</p>
+                {job.date_warning && <p role="note" className="text-amber-800">{job.date_warning}</p>}
                 {job.summary && <p>{job.summary}</p>}
               </li>
             ))}

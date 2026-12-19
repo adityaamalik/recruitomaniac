@@ -20,7 +20,7 @@ from app.ai.client import (
 )
 from app.ai.providers.ollama import model_inventory
 
-PROMPT = load_prompt("candidate_profile", version=2)
+PROMPT = load_prompt("candidate_profile", version=3)
 MODEL = AiModel("ollama", "qwen3.5:latest")
 MAX_OUTPUT_TOKENS = 2048
 
@@ -38,6 +38,9 @@ class Employment(ProfileFields):
     start: CvDate | None
     end: CvDate | None
     summary: str | None
+    date_warning: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CandidateProfile(ProfileFields):
@@ -94,6 +97,13 @@ def experience_is_supported(proposal: ProfileProposal, pages: list[str]) -> bool
     )
 
 
+def reversed_dates(job: Employment) -> bool:
+    if job.start is None or job.end is None:
+        return False
+    precision = min(len(job.start), len(job.end))
+    return job.end[:precision] < job.start[:precision]
+
+
 def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
     source = "\n".join(" ".join(page.casefold().split()) for page in pages)
     errors = []
@@ -105,10 +115,11 @@ def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
             )
 
     for index, job in enumerate(profile.work_history):
-        if job.start and job.end:
-            precision = min(len(job.start), len(job.end))
-            if job.end[:precision] < job.start[:precision]:
-                errors.append(f"work_history[{index}] ends before it starts.")
+        if reversed_dates(job):
+            errors.append(
+                f"work_history[{index}] ends before it starts. Check this role's dates in the CV. "
+                "If their order cannot be established, return null for both dates."
+            )
 
     # Use a generous upper bound: overlapping jobs can't create extra calendar years.
     jobs = profile.work_history
@@ -169,11 +180,28 @@ def build_profile(
                 "Return all required schema fields with their specified types and no additional fields."
             ]
         else:
+            # Warnings describe checks made by this service, not model assertions.
+            for job in answer.output.work_history:
+                job.date_warning = None
             errors = profile_errors(answer.output, pages)
             if not experience_is_supported(answer.output, pages):
                 errors.append(
                     "Experience needs an explicit total quoted from the CV. Otherwise set it to null."
                 )
+            # After the bounded repairs, a bad date pair should not discard an
+            # otherwise validated profile. Never guess which date is wrong.
+            # Only recover when chronology is the sole remaining validation error.
+            invalid_jobs = [
+                job for job in answer.output.work_history if reversed_dates(job)
+            ]
+            if correction == 2 and invalid_jobs and len(errors) == len(invalid_jobs):
+                for job in invalid_jobs:
+                    job.start = job.end = None
+                    job.date_warning = (
+                        "The CV reader could not establish the order of this role's dates. "
+                        "Dates have been omitted. Check the original CV."
+                    )
+                errors = profile_errors(answer.output, pages)
             note_validation(answer.call_id, not errors)
             if not errors:
                 profile = CandidateProfile.model_validate(
