@@ -54,7 +54,7 @@ To try a protected route on the `/docs` page, call `POST /auth/login` and copy t
 
 ## AI (Ollama or Gemini)
 
-For job descriptions, the recruiter can choose between two configured providers. Candidate profiling uses Qwen 3.5 via Ollama.
+The API uses Ollama in local mode and Gemini in hosted mode. The same environment selects the provider for job descriptions, candidate profiles and matching.
 
 - **Local models, through [Ollama](https://ollama.com)**: free, and nothing leaves the computer. The process making the call connects to `OLLAMA_URL`, which defaults to the local machine. Use a private connection if the model runs on another host.
 - **Google's [Gemini](https://aistudio.google.com/)**, through the `google-genai` package: paid per token. Put your key in `.env` as `GEMINI_API_KEY`. Only the API ever sees it, never the web app.
@@ -66,7 +66,7 @@ ollama pull qwen3.5   # about 8 GB, once
 ollama list           # the models you have
 ```
 
-`GET /ai/models` lists the models the API can use right now: every model installed in Ollama that can write text (embedding models are left out), then Gemini if there's a key. Local models come first, so they're the default. Set `DEFAULT_AI_MODEL` to pick another one.
+`GET /ai/models` lists installed text models in local mode. Hosted mode offers the configured Gemini model. `DEFAULT_AI_MODEL` selects a default within the environment's available models.
 
 ```json
 {
@@ -253,7 +253,7 @@ uv add package-name
 
 ### Candidate matching
 
-Apply Alembic revision `7845bd17fc23` before updating the API and profile worker. The existing worker command handles both queues. Configure the worker's `GEMINI_API_KEY` and `GEMINI_MODEL` for matching. Qwen still extracts CV profiles locally. The matching request contains the job's requirements, overlapping job terms and the profile's stated total experience. Candidate free text and contact details stay local. The score is the share of required qualifications with evidence. Literal overlap can miss equivalent qualifications and the score is only an aid to recruiter review.
+Apply Alembic revision `7845bd17fc23` before updating the API and profile worker. The API starts a consumer for both queues. Local mode uses Qwen for profiling and matching. Hosted mode uses the configured Gemini model for both stages. The matching request contains the job's requirements, overlapping job terms and the profile's stated total experience. Candidate free text and contact details stay local. The score is the share of required qualifications with evidence. Literal overlap can miss equivalent qualifications and the score is only an aid to recruiter review.
 
 Open **Candidate profile → Job match** to inspect the last result. **Check again** queues an updated comparison after a JD edit or a failed attempt. Public applications retain their opening's published description. Stable job instructions appear before candidate evidence so eligible repeated job prefixes can benefit from Gemini's implicit caching. Short jobs may fall below the provider threshold. [Gemini context caching](https://ai.google.dev/gemini-api/docs/caching)
 
