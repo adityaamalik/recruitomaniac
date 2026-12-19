@@ -12,7 +12,7 @@ from app.ai.budget import note_validation
 from app.ai.client import AiClients, AiUnusableAnswer, ask_ai, load_prompt
 from app.ai.runtime import processing_model
 
-PROMPT = load_prompt("candidate_match", version=1)
+PROMPT = load_prompt("candidate_match", version=2)
 WORDS = re.compile(r"[\w]+(?:[./-][\w]+)*(?:\+\+|#)?")
 STOP_WORDS = {
     "a",
@@ -94,6 +94,7 @@ class Finding(BaseModel):
     requirement_index: int = Field(ge=0)
     supported: bool
     evidence: list[str]
+    reason: str = Field(default="", max_length=600)
 
 
 class Assessment(BaseModel):
@@ -144,6 +145,12 @@ def compare(
                 "requirement": requirements[index],
                 "supported": finding.supported,
                 "evidence": finding.evidence,
+                "reason": finding.reason
+                or (
+                    "The cited profile evidence supports this requirement."
+                    if finding.supported
+                    else "The profile does not establish all parts of this requirement."
+                ),
             }
         )
     note_validation(answer.call_id, True)

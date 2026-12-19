@@ -100,3 +100,15 @@ def test_local_runtime_ignores_configured_gemini_key(monkeypatch):
         clients.ollama.close()
     finally:
         ai.get_ai_clients.cache_clear()
+
+
+def test_hosted_model_menu_never_probes_local_ollama(
+    monkeypatch, fake_ai, fake_gemini, fake_ollama
+):
+    monkeypatch.setattr(settings, "ai_environment", "hosted")
+    fake_gemini(lambda _: gemini_reply({}))
+    local_requests = fake_ollama(
+        lambda _: pytest.fail("Hosted model menu contacted Ollama")
+    )
+    assert [model.provider for model in ai.available_models(fake_ai)] == ["gemini"]
+    assert local_requests == []

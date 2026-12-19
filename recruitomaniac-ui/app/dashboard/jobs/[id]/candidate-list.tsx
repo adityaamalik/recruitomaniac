@@ -24,6 +24,7 @@ export function CandidateList({ jobId }: { jobId: string }) {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
         const path = `/recruiter/jobs/${jobId}/candidates?view=review`;
@@ -32,13 +33,16 @@ export function CandidateList({ jobId }: { jobId: string }) {
         });
         if (!response.ok) throw new Error();
         const body = await response.json();
-        if (!controller.signal.aborted) { setRows(body); setError(""); }
+        if (!controller.signal.aborted) {
+          setRows(body); setError("");
+          timer = setTimeout(load, 5000);
+        }
       } catch {
         if (!controller.signal.aborted) setError("Could not load candidates.");
       }
     }
     void load();
-    return () => controller.abort();
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [jobId, filter, refresh]);
   return <section className="mt-6 space-y-4 rounded-2xl border border-(--line) bg-white p-6">
     <h2 className="text-xl font-semibold">Review candidates</h2>
@@ -56,6 +60,7 @@ export function CandidateList({ jobId }: { jobId: string }) {
           <Link className="min-w-0 break-all font-semibold underline" href={`/dashboard/candidates/${row.id}`}>{row.name}</Link>
           <div className="text-sm">{row.status} · {row.score !== null ? row.score + "% coverage" :
             row.profile_status !== "done" ? "CV " + row.profile_status : "Match " + row.match_status}</div>
+          <Link className="text-sm underline" href={`/dashboard/candidates/${row.id}/match`}>View match explanation</Link>
         </li>)}</ul>}
   </section>;
 }

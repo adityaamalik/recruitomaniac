@@ -38,7 +38,12 @@ def test_checks_every_claim_and_bounds_cost(fake_gemini, fake_ai, monkeypatch):
     monkeypatch.setattr(settings, "ai_environment", "hosted")
     payload = matching_input({"requirements": ["SQL", "Python"]}, PROFILE)
     good = [
-        {"requirement_index": 0, "supported": True, "evidence": ["sql"]},
+        {
+            "requirement_index": 0,
+            "supported": True,
+            "evidence": ["sql"],
+            "reason": "SQL is explicitly listed in the profile.",
+        },
         {"requirement_index": 1, "supported": False, "evidence": []},
     ]
     for findings in [
@@ -52,6 +57,8 @@ def test_checks_every_claim_and_bounds_cost(fake_gemini, fake_ai, monkeypatch):
         if findings == good:
             result, _ = compare(fake_ai, payload, uuid.uuid4())
             assert result["score"] == 50
+            assert result["findings"][0]["reason"] == good[0]["reason"]
+            assert "does not establish" in result["findings"][1]["reason"]
             body = json.loads(sent[0].content)
             assert body["generationConfig"]["maxOutputTokens"] == 2048
             assert "Alex Example" not in str(body)
