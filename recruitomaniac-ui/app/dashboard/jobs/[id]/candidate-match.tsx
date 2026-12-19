@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../../_lib/api";
+import { ProcessingProgress, type ProcessingState } from "./processing-progress";
 import { FormMessage } from "../../../_components/ui";
 
 type Finding = { requirement: string; supported: boolean; evidence: string[]; reason?: string };
@@ -34,6 +35,7 @@ export function CandidateMatch({ candidateId, expanded = false }: { candidateId:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [progress, setProgress] = useState<ProcessingState | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -41,13 +43,16 @@ export function CandidateMatch({ candidateId, expanded = false }: { candidateId:
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const response = await apiFetch(`/recruiter/candidates/${candidateId}/match`, {
-          cache: "no-store", signal: controller.signal,
-        });
-        if (!response.ok) throw new Error();
-        const result: MatchReport = await response.json();
+        const path = `/recruiter/candidates/${candidateId}`;
+        const [response, processingResponse] = await Promise.all([
+          apiFetch(path + "/match", { cache: "no-store", signal: controller.signal }),
+          apiFetch(path + "/processing", { cache: "no-store", signal: controller.signal }),
+        ]);
+        if (!response.ok || !processingResponse.ok) throw new Error();
+        const [result, processing]: [MatchReport, ProcessingState] = await Promise.all([response.json(), processingResponse.json()]);
         if (controller.signal.aborted) return;
         setReport(result);
+        setProgress(processing);
         setError("");
         if (result.status === "pending" && result.profile_status !== "failed") {
           timer = setTimeout(load, 3000);
@@ -77,11 +82,7 @@ export function CandidateMatch({ candidateId, expanded = false }: { candidateId:
     {error && <button className="underline" onClick={() => setRefresh(value => value + 1)}>Refresh match</button>}
     {!report && !error && <p role="status">Loading match…</p>}
     {report?.profile_status === "failed" && <FormMessage type="error">{report.profile_error || "The CV could not be read."}</FormMessage>}
-    {report?.status === "pending" && report.profile_status !== "failed" && <p role="status">
-      {report.budget_paused ? "Waiting for company AI budget. Processing will resume automatically."
-        : report.profile_status === "pending" ? "Reading the CV. Matching follows automatically."
-        : "Comparing the candidate profile with this job. Results will appear here automatically."}
-    </p>}
+    {progress && <ProcessingProgress progress={progress} />}
     {report?.status === "failed" && <FormMessage type="error">Matching could not finish. Check the AI processing history for the failed attempt, then retry.</FormMessage>}
     {report?.stale && <p>The job or matching configuration has changed since this report. Check again for an updated result.</p>}
     {report?.result && <>
