@@ -22,6 +22,7 @@ from app.cv_storage import read_stored_pages
 from app.cv_text import CvTextError
 from app.database import engine
 from app.models import Candidate
+from app.processing import PROFILE_LEASE
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ def claim_next() -> Claim | None:
             return None
         # Release the DB connection before storage or inference. A crashed worker's
         # claim expires; its stale result cannot overwrite a later worker's result.
-        until = db.scalar(select(func.now())) + timedelta(hours=1)
+        until = db.scalar(select(func.now())) + PROFILE_LEASE
         row.profile_claim_until = until
         return Claim(row.id, row.company_id, row.storage_path, until)
 

@@ -12,6 +12,7 @@ from app.ai.candidate_profile import CandidateProfile
 from app.database import DbSession
 from app.match_worker import match_inputs
 from app.models import Candidate
+from app.processing import processing_status
 
 router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
 
@@ -96,3 +97,11 @@ def retry_match(
     report["status"] = row.match_status
     db.commit()
     return report
+
+
+@router.get("/{candidate_id}/processing")
+def read_processing(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return processing_status(db, company_candidate(candidate_id, user, db))
