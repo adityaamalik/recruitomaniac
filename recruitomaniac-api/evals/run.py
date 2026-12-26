@@ -17,7 +17,7 @@ from evals import jobs
 from evaluations import run_matching, run_profiles
 
 SUITES = {
-    "cv_extraction": ("candidate_profile", 2),
+    "cv_extraction": ("candidate_profile", 3),
     "matching": ("candidate_match", 1),
     "match_explanations": ("candidate_match", 1),
     "fairness": ("candidate_match", 1),

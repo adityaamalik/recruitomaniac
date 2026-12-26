@@ -10,6 +10,7 @@ from app.ai.client import AiBudgetExceeded, AiClients, AiError
 from app.ai.matching import compare, match_key, matching_input
 from app.database import engine
 from app.models import Candidate, Job, Opening
+from app.processing import MATCH_LEASE
 
 
 def match_inputs(db: Session, candidate: Candidate) -> tuple[dict, str]:
@@ -45,7 +46,7 @@ def process_one(clients: AiClients) -> bool:
             return False
         payload, key = match_inputs(db, row)
         candidate_id, company_id = row.id, row.company_id
-        until = db.scalar(select(func.now())) + timedelta(minutes=30)
+        until = db.scalar(select(func.now())) + MATCH_LEASE
         row.match_claim_until = until
 
     retry_at = None

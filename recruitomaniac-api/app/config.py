@@ -1,5 +1,6 @@
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,10 @@ class Settings(BaseSettings):
         env_file=ENV_FILE,
         extra="ignore",  # don't fail on variables in .env that aren't listed here
     )
+
+    ai_environment: Literal["local", "hosted"] = "local"
+    local_ai_model: str = "qwen3.5:latest"
+    candidate_worker_enabled: bool = True
 
     # Address of the web app. Only this site is allowed to call the API from a browser.
     frontend_url: str = "http://localhost:3000"

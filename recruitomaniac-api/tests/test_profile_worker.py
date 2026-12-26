@@ -59,7 +59,7 @@ def test_worker_profiles_both_upload_paths(intake, fake_ai, fake_ollama):
             assert call.company_id == row.company_id
             assert (call.model, call.prompt_version) == (
                 "qwen3.5:latest@" + "a" * 64,
-                "candidate_profile.v2",
+                "candidate_profile.v3",
             )
 
 
@@ -143,3 +143,46 @@ def test_recruiter_can_retry_and_inspect_only_company_profiles(
     assert client.post(url + "/retry", headers=colleague).json() == response.json()
     assert not profile_worker.process_one(fake_ai)
     assert sum(r.method == "POST" for r in requests) == 2
+
+
+def test_retry_existing_date_failure_keeps_profile_and_allows_matching(
+    intake,
+    fake_ai,
+    fake_ollama,
+):
+    from app import match_worker
+    from tests.helpers import client
+    from tests.test_candidate_profile import employment
+
+    owner, job = intake
+    candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
+    with Session(engine) as db, db.begin():
+        row = db.get(Candidate, candidate_id)
+        row.profile_status = "failed"
+        row.profile_error = "The profile still failed validation. work_history[1] ends before it starts."
+    base = f"/recruiter/candidates/{candidate_id}"
+    assert (
+        client.post(base + "/profile/retry", headers=owner).json()["profile_status"]
+        == "pending"
+    )
+    proposal = PROFILE | {"work_history": [employment("2024", "2020")]}
+    findings = {
+        "findings": [
+            {"requirement_index": i, "supported": False, "evidence": []}
+            for i in range(len(job["description"]["requirements"]))
+        ]
+    }
+    fake_ollama(
+        local_ollama(
+            *(ollama_reply(proposal) for _ in range(3)), ollama_reply(findings)
+        )
+    )
+    assert profile_worker.process_one(fake_ai)
+    assert match_worker.process_one(fake_ai)
+    report = client.get(base + "/profile", headers=owner).json()
+    assert report["profile_status"] == "done" and report["profile_error"] is None
+    assert (
+        "Dates have been omitted"
+        in report["profile"]["work_history"][0]["date_warning"]
+    )
+    assert client.get(base + "/match", headers=owner).json()["status"] == "done"

@@ -67,6 +67,7 @@ function Review({ params }: Props) {
         <option value="new">New</option><option value="shortlisted">Shortlisted</option><option value="rejected">Rejected</option>
       </select></label>
       <p><Link href={`/dashboard/candidates/${id}/cv`} target="_blank" rel="noopener noreferrer" prefetch={false} className="underline">Open CV (new tab)</Link></p>
+      <p><Link className="font-semibold underline" href={`/dashboard/candidates/${id}/match`}>View match explanation</Link></p>
       <CandidateProfile candidateId={id} />
       <AiTrace candidateId={id} />
       {row.delete_after && <p>Scheduled for deletion on or after {new Date(row.delete_after).toLocaleDateString()}.</p>}

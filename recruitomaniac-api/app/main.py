@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 
 from app.ai.client import AiError
 from app.config import settings
+from app.profile_worker import lifespan
 from app.routes import (
     ai,
     applications,
@@ -16,7 +17,7 @@ from app.routes import (
 )
 
 # `app` is our server. Every URL (route) we create is attached to it.
-app = FastAPI(title="Recruitomaniac API")
+app = FastAPI(title="Recruitomaniac API", lifespan=lifespan)
 
 # The web app's address, e.g. "http://localhost:3000".
 # A "/" at the end would stop it matching the address the browser sends, so remove it.
