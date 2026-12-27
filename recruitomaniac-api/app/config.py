@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     ai_environment: Literal["local", "hosted"] = "local"
     local_ai_model: str = "qwen3.5:latest"
+    cv_profile_agent_enabled: bool = False
     candidate_worker_enabled: bool = True
 
     # Address of the web app. Only this site is allowed to call the API from a browser.

@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.accounts import LoggedInUser
 from app.ai.candidate_profile import CandidateProfile
+from app.ai.cv_agent import CitedProfile
 from app.database import DbSession
 from app.match_worker import match_inputs
 from app.models import Candidate
@@ -23,7 +24,7 @@ class ProfileRead(BaseModel):
     )
     profile_status: Literal["pending", "done", "failed"]
     profile_error: str | None
-    profile: CandidateProfile | None
+    profile: CitedProfile | CandidateProfile | None
 
 
 def company_candidate(
