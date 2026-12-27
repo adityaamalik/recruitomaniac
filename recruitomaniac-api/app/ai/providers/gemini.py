@@ -39,7 +39,8 @@ def ask(
         system_instruction=instructions,
         # Gemini must answer with JSON in the shape of `response_model`.
         response_mime_type="application/json",
-        response_schema=response_model,
+        # Strict profiles include JSON Schema keywords such as additionalProperties.
+        response_json_schema=response_model.model_json_schema(),
         max_output_tokens=max_output_tokens,
     )
     try:

@@ -1,3 +1,4 @@
+import json
 import time
 import uuid
 
@@ -87,6 +88,11 @@ def test_application_is_processed_by_api_lifecycle(
         else:
             pytest.fail("The application did not finish in the background.")
     assert len([r for r in requests if r.method == "POST"]) == len(outputs)
+    if environment == "hosted":
+        profile_request = json.loads(requests[-2].content)
+        schema = profile_request["generationConfig"]["responseJsonSchema"]
+        assert schema["additionalProperties"] is False
+        assert schema["$defs"]["Employment"]["additionalProperties"] is False
     assert remote == []
 
 
