@@ -99,7 +99,7 @@ def test_application_is_processed_by_api_lifecycle(
                         )
                     if agent:
                         assert row.profile["skill_pages"] == {"SQL": [2]}
-                        assert any(c.step == "inspect CV pages" for c in calls)
+                        assert any(c.step == "inspect CV pages · submit" for c in calls)
                     break
             time.sleep(0.05)
         else:

@@ -1,26 +1,41 @@
 """Inspect one text CV with bounded page tools, then validate its profile."""
 
 import json
-import re
+from itertools import islice
 from typing import Literal, TypedDict
+from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import BaseModel
 
+from app.ai.budget import note_step
 from app.ai.candidate_profile import (
     MAX_OUTPUT_TOKENS,
     MODEL,
     CandidateProfile,
     build_profile,
+    literal_matches,
     resolve_profile_model,
     skill_pages,
 )
-from app.ai.client import AiAnswer, AiUnusableAnswer, ask_ai, load_prompt
+from app.ai.client import (
+    AiAnswer,
+    AiClients,
+    AiModel,
+    AiUnusableAnswer,
+    Prompt,
+    ask_ai,
+    load_prompt,
+)
 
 INSPECT = load_prompt("cv_inspection", 1)
 EXTRACT = load_prompt("candidate_profile", 4)
 MAX_LOOKUPS = 2
+PAGE_PREVIEW_CHARS = 200
+EXCERPT_MARGIN = 80
+MAX_SEARCH_HITS = 3
+INSPECTION_TOKENS = 256
 
 
 class PageAction(BaseModel):
@@ -36,66 +51,77 @@ class CitedProfile(CandidateProfile):
 class Inspection(TypedDict, total=False):
     observations: list[str]
     action: PageAction
+    inspection_call: UUID
     answer: AiAnswer
 
 
-def lookup(pages: list[str], action: PageAction) -> str:
+def lookup(pages: list[str], action: PageAction) -> tuple[str, str]:
+    """Return private context for the model and a content-free outcome for the audit log."""
     if action.tool == "read_page":
         if action.page and 1 <= action.page <= len(pages):
-            return f"Page {action.page}: {pages[action.page - 1]}"
-        return "Page unavailable."
-    query = (action.query or "").strip().lower()
-    hits = []
-    if query:
-        pattern = re.compile(r"(?<!\w)" + re.escape(query) + r"(?!\w)", re.IGNORECASE)
-        for index, page in enumerate(pages, start=1):
-            match = pattern.search(page)
-            if match:
-                start = match.start()
-                excerpt = page[max(0, start - 80) : start + len(query) + 80]
-                hits.append(f"Page {index}: {excerpt}")
-                if len(hits) == 3:
-                    break
-    return "\n".join(hits) or "No matching passage."
+            return (
+                f"Page {action.page}: {pages[action.page - 1]}",
+                f"read page {action.page}",
+            )
+        return "Page unavailable.", "read page unavailable"
+    excerpts = []
+    numbers = []
+    for number, page, start, end in islice(
+        literal_matches(action.query or "", pages), MAX_SEARCH_HITS
+    ):
+        excerpt = page[max(0, start - EXCERPT_MARGIN) : end + EXCERPT_MARGIN]
+        excerpts.append(f"Page {number}: {excerpt}")
+        numbers.append(str(number))
+    outcome = (
+        "search found pages " + ", ".join(numbers)
+        if numbers
+        else "search found no pages"
+    )
+    return "\n".join(excerpts) or "No matching passage.", outcome
 
 
 def build_agent_profile(
-    clients,
-    pages,
-    company_id,
+    clients: AiClients,
+    pages: list[str],
+    company_id: UUID,
     *,
-    model=MODEL,
-    max_output_tokens=MAX_OUTPUT_TOKENS,
-    prompt=EXTRACT,
+    model: AiModel = MODEL,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
+    prompt: Prompt = EXTRACT,
 ) -> AiAnswer[CitedProfile]:
     model = resolve_profile_model(clients, model)
 
     def inspect(state):
         try:
-            choice = ask_ai(
+            decision = ask_ai(
                 clients,
                 model,
                 feature="candidate_profile",
                 step="inspect CV pages",
                 prompt=INSPECT,
                 response_model=PageAction,
-                max_output_tokens=256,
+                max_output_tokens=INSPECTION_TOKENS,
                 text=json.dumps(
                     {
-                        "previews": {i: p[:200] for i, p in enumerate(pages, 1)},
+                        "previews": {
+                            i: p[:PAGE_PREVIEW_CHARS] for i, p in enumerate(pages, 1)
+                        },
                         "observations": state["observations"],
                     },
                     ensure_ascii=False,
                 ),
                 company_id=company_id,
-            ).output
+            )
         except AiUnusableAnswer:
             # Inspection is optional. A malformed choice cannot strand a readable CV.
-            choice = PageAction(tool="submit")
-        return {"action": choice}
+            return {"action": PageAction(tool="submit")}
+        if decision.output.tool == "submit":
+            note_step(decision.call_id, "inspect CV pages · submit")
+        return {"action": decision.output, "inspection_call": decision.call_id}
 
     def use_tool(state):
-        observation = lookup(pages, state["action"])
+        observation, outcome = lookup(pages, state["action"])
+        note_step(state["inspection_call"], f"inspect CV pages · {outcome}")
         return {"observations": [*state["observations"], observation]}
 
     def submit(state):
@@ -121,6 +147,7 @@ def build_agent_profile(
     graph.add_node("inspect", inspect)
     graph.add_node("use_tool", use_tool)
     graph.add_node("submit", submit)
+    # For one page extraction already sees the whole document in one call.
     graph.add_edge(START, "submit" if len(pages) == 1 else "inspect")
     graph.add_conditional_edges(
         "inspect", lambda s: "submit" if s["action"].tool == "submit" else "use_tool"

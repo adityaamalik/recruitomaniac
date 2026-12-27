@@ -101,6 +101,12 @@ def reserve(call, upper, step):
         return pending.id
 
 
+def note_step(call_id: uuid.UUID, step: str) -> None:
+    if scope.get() is not None:
+        with Session(engine) as db, db.begin():
+            db.execute(update(AiCall).where(AiCall.id == call_id).values(step=step))
+
+
 def note_validation(call_id, valid):
     if scope.get() is not None:
         with Session(engine) as db, db.begin():

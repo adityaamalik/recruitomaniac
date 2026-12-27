@@ -13,6 +13,7 @@ from tests.test_candidate_profile import PROFILE
     "choices,expected_notes",
     [
         ([{"tool": "submit"}], []),
+        (["malformed decision"], []),
         (
             [{"tool": "read_page", "page": 2}, {"tool": "search_cv", "query": "SQL"}],
             ["Page 2: Uses SQL.", "Page 2: Uses SQL."],
@@ -46,3 +47,22 @@ def test_tools_stop_and_cite_original_pages(
             json.loads(calls[1]["messages"][1]["content"])["observations"]
             == expected_notes[:1]
         )
+
+
+def test_search_and_skill_references_agree_across_pdf_line_breaks():
+    from app.ai.candidate_profile import skill_pages
+    from app.ai.cv_agent import PageAction, lookup
+
+    pages = ["NoSQL Serverless", "Used SQL\n Server for reporting."]
+    excerpt, audit = lookup(pages, PageAction(tool="search_cv", query="sql server"))
+    assert skill_pages("sql server", pages) == [2]
+    assert "SQL\n Server" in excerpt
+    assert audit == "search found pages 2"
+
+
+def test_search_keeps_original_offsets_after_unicode_case_folding():
+    from app.ai.candidate_profile import literal_matches
+
+    text = "Straße: STRAẞE"
+    [(number, page, start, end)] = literal_matches("strasse", [text])
+    assert number == 1 and page[start:end] == "Straße"

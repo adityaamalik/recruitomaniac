@@ -159,15 +159,20 @@ def test_recruiter_can_retry_and_inspect_only_company_profiles(
     assert sum(r.method == "POST" for r in requests) == 2
 
 
+@pytest.mark.parametrize("agent", [False, True])
 def test_retry_existing_date_failure_keeps_profile_and_allows_matching(
+    agent,
+    monkeypatch,
     intake,
     fake_ai,
     fake_ollama,
 ):
     from app import match_worker
+    from app.config import settings
     from tests.helpers import client
     from tests.test_candidate_profile import employment
 
+    monkeypatch.setattr(settings, "cv_profile_agent_enabled", agent)
     owner, job = intake
     candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
     with Session(engine) as db, db.begin():
@@ -192,6 +197,11 @@ def test_retry_existing_date_failure_keeps_profile_and_allows_matching(
         )
     )
     assert profile_worker.process_one(fake_ai)
+    with Session(engine) as db, db.begin():
+        db.get(Candidate, candidate_id).match_status = "failed"
+    assert (
+        client.post(base + "/match/retry", headers=owner).json()["status"] == "pending"
+    )
     assert match_worker.process_one(fake_ai)
     report = client.get(base + "/profile", headers=owner).json()
     assert report["profile_status"] == "done" and report["profile_error"] is None
