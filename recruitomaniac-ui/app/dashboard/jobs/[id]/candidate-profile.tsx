@@ -22,6 +22,7 @@ type Profile = {
   current_title: string | null;
   years_of_experience: number | null;
   skills: string[];
+  skill_pages?: Record<string, number[]>;
   work_history: Employment[];
   education: string[];
   languages: string[];
@@ -58,7 +59,19 @@ function ProfileFields({ profile }: { profile: Profile }) {
         <h3 className="mb-2 font-semibold">Skills</h3>
         {profile.skills.length ? (
           <ul className="flex flex-wrap gap-2">
-            {profile.skills.map((skill, i) => <li key={i} className="rounded-lg bg-(--accent-soft) px-2.5 py-1 text-(--accent)">{skill}</li>)}
+            {profile.skills.map((skill, i) => {
+              const pages = profile.skill_pages?.[skill];
+              return (
+                <li key={i} className="rounded-lg bg-(--accent-soft) px-2.5 py-1 text-(--accent)">
+                  {skill}
+                  {Array.isArray(pages) && pages.length > 0 && (
+                    <span className="ml-2 text-xs" title="Source in the original CV">
+                      {pages.length === 1 ? "p." : "pp."} {pages.join(", ")}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : <p className="text-(--subtle)">Not stated</p>}
       </section>

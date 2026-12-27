@@ -1,3 +1,4 @@
+import json
 import time
 import uuid
 
@@ -15,10 +16,11 @@ from app.models import AiCall, Candidate
 from tests.helpers import gemini_reply, local_ollama, log_in, ollama_reply
 from tests.test_applications import store, submit  # noqa: F401
 from tests.test_candidate_profile import PROFILE
-from tests.test_cv_text import SKILLS, make_pdf
+from tests.test_cv_text import NAME, SKILLS, make_pdf
 from tests.test_openings import publish, ready_job
 
 
+@pytest.mark.parametrize("agent", [False, True])
 @pytest.mark.parametrize("environment", ["local", "hosted"])
 def test_application_is_processed_by_api_lifecycle(
     store,  # noqa: F811
@@ -27,6 +29,7 @@ def test_application_is_processed_by_api_lifecycle(
     fake_ollama,
     fake_gemini,
     environment,
+    agent,
 ):
     from contextlib import nullcontext
 
@@ -43,13 +46,17 @@ def test_application_is_processed_by_api_lifecycle(
             for i in range(len(job["description"]["requirements"]))
         ]
     }
+    monkeypatch.setattr(settings, "cv_profile_agent_enabled", agent)
+    outputs = ([{"tool": "submit"}] if agent else []) + [PROFILE, findings]
+    repair_expected = environment == "local" and agent
+    if repair_expected:
+        # Simulate a completed provider call that omitted the required findings.
+        outputs.insert(-1, {"findings": []})
     if environment == "local":
-        requests = fake_ollama(
-            local_ollama(ollama_reply(PROFILE), ollama_reply(findings))
-        )
+        requests = fake_ollama(local_ollama(*(ollama_reply(item) for item in outputs)))
         remote = fake_gemini(lambda _: pytest.fail("Local processing contacted Gemini"))
     else:
-        replies = iter([gemini_reply(PROFILE), gemini_reply(findings)])
+        replies = iter(gemini_reply(item) for item in outputs)
         requests = fake_gemini(lambda _: next(replies))
         remote = fake_ollama(
             lambda _: pytest.fail("Hosted processing contacted Ollama")
@@ -59,7 +66,7 @@ def test_application_is_processed_by_api_lifecycle(
     with TestClient(app):
         assert (
             submit(
-                opening, submission=candidate_id, document=make_pdf(SKILLS)
+                opening, submission=candidate_id, document=make_pdf(NAME, SKILLS)
             ).status_code
             == 204
         )
@@ -77,11 +84,33 @@ def test_application_is_processed_by_api_lifecycle(
                     assert {c.provider for c in calls} == {
                         "ollama" if environment == "local" else "gemini"
                     }
+                    if repair_expected:
+                        match_calls = {
+                            c.step: c for c in calls if c.feature == "candidate_match"
+                        }
+                        assert (
+                            match_calls["candidate_match"].validation
+                            == "needs correction"
+                        )
+                        repair = match_calls["repair match"]
+                        assert (
+                            repair.validation == "passed"
+                            and row.match_call_id == repair.id
+                        )
+                    if agent:
+                        assert row.profile["skill_pages"] == {"SQL": [2]}
+                        assert any(c.step == "inspect CV pages · submit" for c in calls)
                     break
             time.sleep(0.05)
         else:
             pytest.fail("The application did not finish in the background.")
-    assert len([r for r in requests if r.method == "POST"]) == 2
+    assert len([r for r in requests if r.method == "POST"]) == len(outputs)
+    if environment == "hosted":
+        profile_request = json.loads(requests[-2].content)
+        schema = profile_request["generationConfig"]["responseJsonSchema"]
+        assert "responseSchema" in json.loads(requests[-1].content)["generationConfig"]
+        assert schema["additionalProperties"] is False
+        assert schema["$defs"]["Employment"]["additionalProperties"] is False
     assert remote == []
 
 

@@ -39,9 +39,14 @@ def ask(
         system_instruction=instructions,
         # Gemini must answer with JSON in the shape of `response_model`.
         response_mime_type="application/json",
-        response_schema=response_model,
         max_output_tokens=max_output_tokens,
     )
+    # Strict models need the full JSON Schema dialect for additionalProperties.
+    # Preserve the SDK's existing schema representation for other features.
+    if response_model.model_config.get("extra") == "forbid":
+        config.response_json_schema = response_model.model_json_schema()
+    else:
+        config.response_schema = response_model
     try:
         response = client.models.generate_content(
             model=model, contents=text, config=config

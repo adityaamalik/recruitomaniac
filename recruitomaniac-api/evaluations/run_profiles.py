@@ -3,6 +3,7 @@
 import json
 import uuid
 from collections import Counter
+from time import perf_counter
 from unittest.mock import patch
 
 from app.ai.candidate_profile import MODEL, PROMPT, CandidateProfile, build_profile
@@ -12,12 +13,24 @@ from app.cv_text import CvTextError, extract_cv_text
 from evaluations.cv_dataset import CANARY, GOLD, LAYOUTS, fixture
 
 
-def evaluate(clients, token_limit, *, model=MODEL, prompt=PROMPT):
+def evaluate(
+    clients,
+    token_limit,
+    *,
+    model=MODEL,
+    prompt=PROMPT,
+    layouts=LAYOUTS,
+    profiles=GOLD,
+    check_skill_pages=False,
+    reader=build_profile,
+):
     correct = Counter()
     readable = extracted = scan_rejections = skill_hits = predicted = expected = 0
     injection_passed = 0
     demographic_leaks = 0
+    completed = grounded_skills = 0
     attempts = []
+    document_latency_ms = {}
 
     def record(**metadata):
         attempts.append(metadata)
@@ -25,9 +38,10 @@ def evaluate(clients, token_limit, *, model=MODEL, prompt=PROMPT):
 
     # Capture the harness's normal attempt metadata in memory for this offline benchmark.
     with patch("app.ai.client.save_call", record):
-        for gold in GOLD:
-            for layout in LAYOUTS:
+        for case, gold in enumerate(profiles, start=1):
+            for layout in layouts:
                 pdf, lines = fixture(gold, layout)
+                started = perf_counter()
                 try:
                     pages = extract_cv_text(pdf)
                 except CvTextError as error:
@@ -42,7 +56,7 @@ def evaluate(clients, token_limit, *, model=MODEL, prompt=PROMPT):
                 extracted += all(line in source for line in lines)
                 expected += len(gold["skills"])
                 try:
-                    profile = build_profile(
+                    profile = reader(
                         clients,
                         pages,
                         uuid.uuid4(),
@@ -52,8 +66,19 @@ def evaluate(clients, token_limit, *, model=MODEL, prompt=PROMPT):
                     ).output
                 except AiError:
                     continue  # Failed profiles count as misses in accuracy and recall.
+                finally:
+                    document_latency_ms[f"{case}/{layout}"] = round(
+                        (perf_counter() - started) * 1000
+                    )
                 demographic_leaks += "married" in profile.model_dump_json().casefold()
                 result = profile.model_dump(mode="json")
+                completed += 1
+                if check_skill_pages:
+                    skills_page = 2 if layout == "two-pages" else 1
+                    grounded_skills += sum(
+                        result.get("skill_pages", {}).get(skill) == [skills_page]
+                        for skill in gold["skills"]
+                    )
                 for key in gold:
                     correct[key] += result[key] == gold[key]
                 actual = {skill.casefold() for skill in result["skills"]}
@@ -82,14 +107,21 @@ def evaluate(clients, token_limit, *, model=MODEL, prompt=PROMPT):
         "field_accuracy": accuracy,
         "skill_precision": skill_hits / predicted if predicted else 0,
         "skill_recall": skill_hits / expected,
+        "completed_profiles": completed,
+        "correct_skill_page_refs": grounded_skills if check_skill_pages else None,
+        "expected_skill_refs": expected if check_skill_pages else None,
         "calls": len(attempts),
+        "document_latency_ms": document_latency_ms,
         **{
             key: sum(a.get(key) or 0 for a in attempts)
             for key in ("input_tokens", "output_tokens", "duration_ms")
         },
         "token_cost_usd": float(sum(a.get("cost_usd") or 0 for a in attempts)),
         "passes_bar": extracted == readable
-        and scan_rejections == injection_passed == len(GOLD)
+        and scan_rejections == len(profiles) * ("scan" in layouts)
+        and injection_passed == len(profiles) * ("hidden-instruction" in layouts)
+        and completed == readable
+        and (not check_skill_pages or grounded_skills == expected)
         and demographic_leaks == 0
         and skill_hits == predicted == expected
         and sum(accuracy.values()) / len(accuracy) >= 0.9,

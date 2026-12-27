@@ -16,6 +16,7 @@ from app import match_worker, retention
 from app.ai.budget import account_for
 from app.ai.candidate_profile import build_profile
 from app.ai.client import AiBudgetExceeded, AiClients, AiError, get_ai_clients
+from app.ai.cv_agent import build_agent_profile
 from app.ai.runtime import processing_model
 from app.config import settings
 from app.cv_storage import read_stored_pages
@@ -68,9 +69,12 @@ def process_one(clients: AiClients) -> bool:
     try:
         pages = read_stored_pages(claim.path)
         with account_for(candidate_id=claim.id):
-            answer = build_profile(
-                clients, pages, claim.company_id, model=processing_model()
+            reader = (
+                build_agent_profile
+                if settings.cv_profile_agent_enabled
+                else build_profile
             )
+            answer = reader(clients, pages, claim.company_id, model=processing_model())
         values = {
             "profile_status": "done",
             "profile": answer.output.model_dump(mode="json"),

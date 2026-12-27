@@ -34,7 +34,14 @@ def recruiter_upload(intake, document):
     return uuid.UUID(resp.json()[0]["id"])
 
 
-def test_worker_profiles_both_upload_paths(intake, fake_ai, fake_ollama):
+@pytest.mark.parametrize("agent", [False, True])
+def test_worker_profiles_both_upload_paths(
+    intake, fake_ai, fake_ollama, monkeypatch, agent
+):
+    from app.config import settings
+    from tests.helpers import client
+
+    monkeypatch.setattr(settings, "cv_profile_agent_enabled", agent)
     owner, job = intake
     recruiter_upload(intake, make_pdf(SKILLS))
     opening = publish(owner, job, ["willing_to_relocate"]).json()["id"]
@@ -54,12 +61,19 @@ def test_worker_profiles_both_upload_paths(intake, fake_ai, fake_ollama):
     assert sum(r.method == "POST" for r in requests) == 2
     with Session(engine) as db:
         for row in db.scalars(select(Candidate)):
-            assert row.profile_status == "done" and row.profile == PROFILE
+            expected = PROFILE | ({"skill_pages": {"SQL": [1]}} if agent else {})
+            assert row.profile_status == "done" and row.profile == expected
+            assert (
+                client.get(
+                    f"/recruiter/candidates/{row.id}/profile", headers=owner
+                ).json()["profile"]
+                == expected
+            )
             call = db.get(AiCall, row.profile_call_id)
             assert call.company_id == row.company_id
             assert (call.model, call.prompt_version) == (
                 "qwen3.5:latest@" + "a" * 64,
-                "candidate_profile.v3",
+                "candidate_profile.v4" if agent else "candidate_profile.v3",
             )
 
 
@@ -145,15 +159,20 @@ def test_recruiter_can_retry_and_inspect_only_company_profiles(
     assert sum(r.method == "POST" for r in requests) == 2
 
 
+@pytest.mark.parametrize("agent", [False, True])
 def test_retry_existing_date_failure_keeps_profile_and_allows_matching(
+    agent,
+    monkeypatch,
     intake,
     fake_ai,
     fake_ollama,
 ):
     from app import match_worker
+    from app.config import settings
     from tests.helpers import client
     from tests.test_candidate_profile import employment
 
+    monkeypatch.setattr(settings, "cv_profile_agent_enabled", agent)
     owner, job = intake
     candidate_id = recruiter_upload(intake, make_pdf(SKILLS))
     with Session(engine) as db, db.begin():
@@ -178,6 +197,11 @@ def test_retry_existing_date_failure_keeps_profile_and_allows_matching(
         )
     )
     assert profile_worker.process_one(fake_ai)
+    with Session(engine) as db, db.begin():
+        db.get(Candidate, candidate_id).match_status = "failed"
+    assert (
+        client.post(base + "/match/retry", headers=owner).json()["status"] == "pending"
+    )
     assert match_worker.process_one(fake_ai)
     report = client.get(base + "/profile", headers=owner).json()
     assert report["profile_status"] == "done" and report["profile_error"] is None
