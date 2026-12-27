@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { panelClass } from "../../_components/ui";
 import { DEMO_CODE } from "../../_lib/auth";
 import { LoginForm } from "./login-form";
 
@@ -8,11 +9,11 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <>
-      <h1 className="text-3xl font-semibold tracking-tight text-(--ink)">
+    <section className={panelClass}>
+      <h1 className="text-2xl font-semibold tracking-tight text-(--ink)">
         Log in or sign up
       </h1>
-      <p className="mt-2 text-(--body)">
+      <p className="mt-2 text-sm leading-6 text-(--body)">
         Use your work email. No password needed: new accounts are created on the
         first login.
       </p>
@@ -26,6 +27,6 @@ export default function LoginPage() {
       <div className="mt-8">
         <LoginForm />
       </div>
-    </>
+    </section>
   );
 }

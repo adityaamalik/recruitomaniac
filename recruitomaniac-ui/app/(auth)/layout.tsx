@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Icon } from "../_components/icon";
-import { Logo } from "../_components/ui";
+import { BackLink, Logo } from "../_components/ui";
 import "../site.css";
 
 // Shared shell for the login page.
@@ -15,7 +15,7 @@ const highlights = [
 
 export default function AuthLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="site-root flex flex-1 bg-white font-sans text-(--ink) scheme-light selection:bg-(--accent) selection:text-white">
+    <div className="site-root flex flex-1 bg-(--surface) font-sans text-(--ink) scheme-light selection:bg-(--accent) selection:text-white">
       {/* Left: dark brand panel, only on large screens */}
       <aside className="relative isolate hidden w-[44%] flex-col justify-center overflow-hidden bg-(--ink) p-16 text-white lg:flex">
         <div className="site-grid absolute inset-0 -z-10" />
@@ -38,9 +38,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
           <Link href="/" aria-label="Recruitomaniac home">
             <Logo />
           </Link>
-          <Link href="/" className="text-sm text-(--body) transition hover:text-(--accent)">
-            ← Back to home
-          </Link>
+          <BackLink href="/">Back to home</BackLink>
         </div>
 
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-12">

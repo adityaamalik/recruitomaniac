@@ -78,14 +78,14 @@ export default function HowItWorksPage() {
       />
 
       {/* Step by step */}
-      <section className="mx-auto max-w-3xl px-4 pb-24 sm:px-6">
+      <section className="mx-auto max-w-3xl px-4 pt-8 pb-16 sm:px-6">
         <ol className="space-y-4">
           {steps.map((step, index) => {
             const isHuman = step.owner === "Your team";
             return (
               <li
                 key={step.title}
-                className={`flex gap-5 rounded-3xl border p-6 sm:p-8 ${
+                className={`flex gap-5 rounded-2xl border p-6 sm:p-8 ${
                   isHuman
                     ? "border-(--accent)/30 bg-(--accent-soft)"
                     : "border-(--line) bg-white"
@@ -173,7 +173,7 @@ function TaskList({
 }) {
   return (
     <div
-      className={`rounded-3xl border p-6 sm:p-8 ${
+      className={`rounded-2xl border p-6 sm:p-8 ${
         highlight ? "border-(--accent)/30 bg-(--accent-soft)" : "border-(--line) bg-white"
       }`}
     >

@@ -62,11 +62,11 @@ export default function PricingPage() {
         text="Pick a plan for the number of roles you hire for. Change or cancel at any time."
       />
 
-      <section className="mx-auto grid max-w-6xl gap-5 px-4 pb-24 sm:px-6 lg:grid-cols-3 lg:px-8">
+      <section className="mx-auto grid max-w-6xl gap-5 px-4 pt-8 pb-16 sm:px-6 lg:grid-cols-3 lg:px-8">
         {plans.map((plan) => (
           <article
             key={plan.name}
-            className={`flex flex-col rounded-3xl border p-8 ${
+            className={`flex flex-col rounded-2xl border p-5 sm:p-6 ${
               plan.featured
                 ? "border-(--accent) bg-(--accent-soft)"
                 : "border-(--line) bg-white"
