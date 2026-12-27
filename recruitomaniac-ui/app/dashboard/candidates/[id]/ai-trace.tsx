@@ -5,10 +5,16 @@ import { apiFetch } from "../../../_lib/api";
 import { Icon } from "../../../_components/icon";
 import { FormMessage } from "../../../_components/ui";
 
+const outcomeBadge = {
+  pending: { label: "Awaiting model", color: "bg-sky-50 text-sky-800" },
+  succeeded: { label: "Model answered", color: "bg-(--accent-soft) text-(--accent)" },
+  failed: { label: "Failed", color: "bg-rose-50 text-rose-800" },
+};
+
 type Attempt = {
   id: string; step: string; attempt: number; model: string; prompt_version: string;
   input_tokens: number | null; output_tokens: number | null; cost_usd: number | null;
-  duration_ms: number; outcome: string; validation: string | null;
+  duration_ms: number; outcome: keyof typeof outcomeBadge; validation: string | null;
 };
 
 export function AiTrace({ candidateId }: { candidateId: string }) {
@@ -53,8 +59,8 @@ export function AiTrace({ candidateId }: { candidateId: string }) {
           <li key={call.id} className="space-y-2 rounded-xl border border-(--line) p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="capitalize">{call.step} · attempt {call.attempt}</strong>
-              <span className={`rounded-lg px-2 py-0.5 font-medium ${call.outcome === "succeeded" ? "bg-(--accent-soft) text-(--accent)" : "bg-rose-50 text-rose-800"}`}>
-                {call.outcome === "succeeded" ? "Model answered" : call.outcome}
+              <span className={`rounded-lg px-2 py-0.5 font-medium ${outcomeBadge[call.outcome].color}`}>
+                {outcomeBadge[call.outcome].label}
               </span>
             </div>
             {call.validation && <p className={call.validation === "needs correction" ? "text-amber-900" : "text-(--body)"}>Validation · {call.validation}</p>}
