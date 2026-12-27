@@ -66,7 +66,10 @@ def processing_status(db: Session, candidate: Candidate) -> dict:
     if reading and call:
         phase = "building_profile"
         message = "Building and validating the candidate profile."
-        if (call.step or "").startswith(
+        if call.step == "inspect CV pages":
+            phase = "inspecting_pages"
+            message = "Inspecting CV pages for employment and skills evidence."
+        elif (call.step or "").startswith(
             "repair"
         ) or call.validation == "needs correction":
             phase = "correcting_profile"

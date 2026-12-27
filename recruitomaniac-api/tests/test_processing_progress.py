@@ -45,7 +45,7 @@ def test_progress_tracks_repairs_delay_and_completion_without_cross_company_acce
             provider="ollama",
             prompt_version="candidate_profile.v3",
             attempt=1,
-            step="read profile",
+            step="inspect CV pages",
             succeeded=False,
             error="Awaiting provider",
             duration_ms=0,
@@ -53,6 +53,9 @@ def test_progress_tracks_repairs_delay_and_completion_without_cross_company_acce
         db.add(call)
         db.flush()
         call_id = call.id
+    assert progress()["phase"] == "inspecting_pages"
+    with Session(engine) as db, db.begin():
+        db.get(AiCall, call_id).step = "read profile"
     assert progress()["phase"] == "building_profile"
     assert progress()["completed_steps"] == 2
 
