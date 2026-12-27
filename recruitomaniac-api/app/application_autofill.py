@@ -10,6 +10,7 @@ import pycountry
 
 from app.cv_links import page_uris
 from app.cv_text import CvTextError, open_cv_pdf
+from app.public_links import is_web_url
 
 PREVIEW_PAGES = 5
 EMAIL = re.compile(r"[\w.!#$%&'*+/=?^_\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+")
@@ -65,7 +66,7 @@ def web_url(value):
         return ""
     try:
         url = httpx.URL(value if "://" in value else "https://" + value)
-        if url.scheme in ("https", "http") and "." in url.host and not url.userinfo:
+        if is_web_url(url) and "." in url.host:
             return str(url)
     except (ValueError, httpx.InvalidURL):
         pass

@@ -19,6 +19,10 @@ class ExcludedDestination(ValueError):
     pass
 
 
+def is_web_url(url: httpx.URL) -> bool:
+    return url.scheme in ("http", "https") and bool(url.host) and not url.userinfo
+
+
 async def public_addresses(host: str) -> list[str]:
     # Use absolute DNS names to avoid the machine's private search domains.
     name = host.rstrip(".")
@@ -76,13 +80,7 @@ async def observe(raw: str) -> dict:
     seen = set()
     for _ in range(MAX_REDIRECTS + 1):
         # IPv6 zone IDs select a local interface and are outside the public-link policy.
-        if (
-            url.scheme not in ("http", "https")
-            or not url.host
-            or url.userinfo
-            or "%" in url.host
-            or url.port is not None
-        ):
+        if not is_web_url(url) or "%" in url.host or url.port is not None:
             raise ExcludedDestination
         key = str(url.copy_with(fragment=None))
         if key in seen:
