@@ -12,6 +12,7 @@ import { apiFetch } from "../../../_lib/api";
 import { formatDate, type Job, type JobStatus } from "../../../_lib/job-description";
 import { JobDescriptionView } from "../job-description-view";
 import { StatusBadge } from "../status-badge";
+import { PotentialCandidates } from "./potential-candidates";
 import { CandidateList } from "./candidate-list";
 import { RecruiterUploads } from "./recruiter-uploads";
 import { OpeningManager } from "./opening-manager";
@@ -24,6 +25,7 @@ export function JobDetails({ id }: { id: string }) {
   // null while loading.
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState("");
+  const [openingsRevision, setOpeningsRevision] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [statusError, setStatusError] = useState<React.ReactNode>(null);
@@ -104,6 +106,9 @@ export function JobDetails({ id }: { id: string }) {
         <JobSection title="Candidates" icon="users" mountWhileOpen>
           <CandidateList jobId={id} />
         </JobSection>
+        <JobSection title="Potential candidates" icon="focus" mountWhileOpen>
+          <PotentialCandidates key={id} jobId={id} openingsRevision={openingsRevision} />
+        </JobSection>
         <JobSection title="Job description" icon="document">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -168,7 +173,11 @@ export function JobDetails({ id }: { id: string }) {
 
         </JobSection>
         <JobSection title="Job openings" icon="briefcase">
-          <OpeningManager jobId={id} ready={job.status === "ready"} />
+          <OpeningManager
+            jobId={id}
+            ready={job.status === "ready"}
+            onOpeningsChanged={() => setOpeningsRevision(value => value + 1)}
+          />
         </JobSection>
         <JobSection title="Recruiter CV uploads" icon="copy">
           <RecruiterUploads key={id} jobId={id} />

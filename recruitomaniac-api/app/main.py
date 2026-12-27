@@ -13,6 +13,7 @@ from app.routes import (
     openings,
     profiles,
     recruiter,
+    sourcing,
     usage,
 )
 
@@ -51,6 +52,7 @@ app.include_router(applications.router)
 app.include_router(profiles.router)
 app.include_router(candidate_review.router)
 app.include_router(recruiter.router)
+app.include_router(sourcing.router)
 app.include_router(usage.router)
 
 
