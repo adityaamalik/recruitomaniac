@@ -217,3 +217,117 @@ def test_explicit_named_contact_survives_model_omission():
     page = {"text": text, "contacts": contacts}
     assert professional_email(page, "Robin Field", "") == "robin@studio.example"
     assert professional_email(page, "Robin Fields", "") is None
+
+
+def test_discovery_uses_the_openings_location_and_searches_for_work():
+    from app.ai.sourcing import discovery_queries
+
+    job = {
+        "title": "Junior AI Engineer",
+        "location": "Munich, Germany",
+        "requirements": ["Contribute to GitHub projects."],
+    }
+    queries = discovery_queries(job)
+    assert len(set(queries)) == 3
+    assert all(
+        "Munich, Germany" in query and "AI Engineer" in query for query in queries
+    )
+    assert any("site:github.io" in query for query in queries)
+    assert any("graduate" in query for query in queries)
+    other = discovery_queries(
+        {
+            "title": "Service Designer",
+            "location": "Berlin",
+            "requirements": ["User research"],
+        }
+    )
+    assert all("Berlin" in query and "github" not in query for query in other)
+
+
+def test_empty_selection_and_rejected_evidence_trigger_new_searches(
+    empty_tables, fake_ai, fake_ollama
+):
+    from app.ai.sourcing import discovery_queries
+
+    headers = log_in("owner@studio.example")
+    job = ready_job(headers)
+    description = dict(job["description"], location="Munich, Germany")
+    with Session(engine) as db:
+        company = db.scalar(select(Job.company_id))
+    urls = [f"https://portfolio.example/{i}" for i in range(3)]
+    opened = []
+    queries = []
+
+    class Web:
+        def search(self, query):
+            queries.append(query)
+            # Later rounds overlap. Previously seen sources must not consume new page slots.
+            return [
+                {"url": u, "title": "Result", "snippet": "Project summary"}
+                for u in urls[: len(queries)]
+            ]
+
+        def read(self, selected):
+            opened.extend(selected)
+            return [
+                {"url": u, "text": "Morgan Example built a public SQL warehouse."}
+                for u in selected
+            ]
+
+    finding = {
+        "name": "Morgan Example",
+        "page": 0,
+        "work_quote": "built a public SQL warehouse.",
+        "requirement": 0,
+        "contact_quote": "",
+    }
+    fake_ollama(
+        local_ollama(
+            ollama_reply({"indices": []}),
+            ollama_reply({"indices": [0]}),
+            ollama_reply(
+                {
+                    "findings": [
+                        finding | {"work_quote": "A claim the page does not support."}
+                    ]
+                }
+            ),
+            ollama_reply({"indices": [0]}),
+            ollama_reply({"findings": [finding]}),
+        )
+    )
+    result = find_prospects(description, company, fake_ai, Web())
+    assert queries == discovery_queries(description)
+    assert opened == urls[1:]
+    assert result[0]["work"][0]["source"] == urls[2]
+    assert result[0]["email"] is None
+
+
+def test_repeated_unreadable_sources_end_with_an_extraction_error(
+    empty_tables, fake_ai, fake_ollama
+):
+    import pytest
+
+    from app.sourcing_web import NoReadablePages
+
+    owner = log_in("owner@studio.example")
+    job = ready_job(owner)
+    with Session(engine) as db:
+        company = db.scalar(select(Job.company_id))
+
+    class Web:
+        def search(self, query):
+            return [
+                {
+                    "url": "https://portfolio.example/work",
+                    "title": "An authored project",
+                    "snippet": "",
+                }
+            ]
+
+        def read(self, urls):
+            raise NoReadablePages("Unavailable page")
+
+    fake_ollama(local_ollama(ollama_reply({"indices": [0]})))
+    with pytest.raises(NoReadablePages):
+        find_prospects(job["description"], company, fake_ai, Web())

@@ -12,6 +12,10 @@ class SearchUnavailable(RuntimeError):
     """Contains only messages that are safe to show to recruiters."""
 
 
+class NoReadablePages(SearchUnavailable):
+    """Extraction succeeded but none of the selected pages could be read."""
+
+
 def public_page(value: str) -> str | None:
     try:
         url = httpx.URL(value)
@@ -90,7 +94,7 @@ class BrowsingTools:
                     text = text[:4500] + " […] " + text[-1500:]
                 pages.append({"url": url, "text": text})
         if not pages:
-            raise SearchUnavailable(
+            raise NoReadablePages(
                 "The selected sources could not be read. Try another search."
             )
         return pages
