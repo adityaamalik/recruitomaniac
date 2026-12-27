@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.ai.budget import note_validation
 from app.ai.client import AiClients, AiUnusableAnswer, ask_ai, load_prompt
 from app.ai.runtime import processing_model
+from app.config import settings
 
 PROMPT = load_prompt("candidate_match", version=2)
 WORDS = re.compile(r"[\w]+(?:[./-][\w]+)*(?:\+\+|#)?")
@@ -136,7 +137,8 @@ def compare(
     try:
         return assess(payload, "candidate_match")
     except AiUnusableAnswer as error:
-        if not model.is_local:
+        # Only the local CV pilot opts into an extra model call.
+        if not (model.is_local and settings.cv_profile_agent_enabled):
             raise
         # Regenerate from the original de-identified evidence and a service-owned
         # correction. Never use a rejected model citation as evidence.

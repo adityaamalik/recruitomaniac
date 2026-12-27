@@ -108,6 +108,7 @@ def test_application_is_processed_by_api_lifecycle(
     if environment == "hosted":
         profile_request = json.loads(requests[-2].content)
         schema = profile_request["generationConfig"]["responseJsonSchema"]
+        assert "responseSchema" in json.loads(requests[-1].content)["generationConfig"]
         assert schema["additionalProperties"] is False
         assert schema["$defs"]["Employment"]["additionalProperties"] is False
     assert remote == []

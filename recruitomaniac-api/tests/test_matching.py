@@ -5,6 +5,7 @@ import pytest
 
 from app.ai import client
 from app.ai.matching import compare, match_key, matching_input
+from app.config import settings
 from tests.helpers import gemini_reply
 from tests.test_candidate_profile import PROFILE
 
@@ -33,7 +34,6 @@ def test_only_job_terms_and_experience_leave_the_machine():
 
 def test_checks_every_claim_and_bounds_cost(fake_gemini, fake_ai, monkeypatch):
     monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
-    from app.config import settings
 
     monkeypatch.setattr(settings, "ai_environment", "hosted")
     payload = matching_input({"requirements": ["SQL", "Python"]}, PROFILE)
@@ -135,6 +135,7 @@ def test_local_match_repairs_once_from_original_evidence(
 ):
     from tests.helpers import local_ollama, ollama_reply
 
+    monkeypatch.setattr(settings, "cv_profile_agent_enabled", True)
     monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
     payload = matching_input({"requirements": ["SQL"]}, PROFILE)
     good = {
@@ -153,6 +154,7 @@ def test_local_match_repairs_once_from_original_evidence(
 def test_local_match_rejects_second_invalid_result(fake_ai, fake_ollama, monkeypatch):
     from tests.helpers import local_ollama, ollama_reply
 
+    monkeypatch.setattr(settings, "cv_profile_agent_enabled", True)
     monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
     bad = ollama_reply({"findings": []})
     requests = fake_ollama(local_ollama(bad, bad))
@@ -161,3 +163,17 @@ def test_local_match_rejects_second_invalid_result(fake_ai, fake_ollama, monkeyp
             fake_ai, matching_input({"requirements": ["SQL"]}, PROFILE), uuid.uuid4()
         )
     assert sum(r.method == "POST" for r in requests) == 2
+
+
+def test_default_local_reader_does_not_add_a_match_call(
+    fake_ai, fake_ollama, monkeypatch
+):
+    from tests.helpers import local_ollama, ollama_reply
+
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    requests = fake_ollama(local_ollama(ollama_reply({"findings": []})))
+    with pytest.raises(client.AiUnusableAnswer):
+        compare(
+            fake_ai, matching_input({"requirements": ["SQL"]}, PROFILE), uuid.uuid4()
+        )
+    assert sum(r.method == "POST" for r in requests) == 1

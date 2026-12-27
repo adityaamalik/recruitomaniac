@@ -95,7 +95,7 @@ def test_sends_the_brief_prompt_and_format_to_gemini(fake_gemini, empty_tables):
     assert sent["systemInstruction"]["parts"][0]["text"] == PROMPT.text
     config = sent["generationConfig"]
     assert config["responseMimeType"] == "application/json"
-    assert "estimated_fields" in config["responseJsonSchema"]["properties"]
+    assert "estimated_fields" in config["responseSchema"]["properties"]
     assert config["maxOutputTokens"] == MAX_OUTPUT_TOKENS
 
 
