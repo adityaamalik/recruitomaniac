@@ -116,9 +116,12 @@ def link_validation(
     candidate = company_candidate(candidate_id, user, db)
     run = db.get(CvLinkCheck, candidate_id)
     if run is None:
-        status = "not_run" if candidate.match_status == "done" else "waiting_for_match"
-        if candidate.profile_status == "failed" or candidate.match_status == "failed":
+        if candidate.match_result is not None:
+            status = "not_run"
+        elif candidate.profile_status == "failed" or candidate.match_status == "failed":
             status = "blocked"
+        else:
+            status = "waiting_for_match"
         return {"status": status, "links": [], "checked_at": None}
     return {
         "status": run.status,
@@ -130,11 +133,12 @@ def link_validation(
 @router.post("/{candidate_id}/link-validation/retry", status_code=204)
 def queue_link_validation(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession):
     candidate = company_candidate(candidate_id, user, db, lock=True)
-    if candidate.match_status != "done":
+    if candidate.match_result is None:
         raise HTTPException(409, "Complete the job match before checking links.")
     run = db.get(CvLinkCheck, candidate_id, with_for_update=True)
     if run is None:
         db.add(CvLinkCheck(candidate_id=candidate_id))
     elif run.status != "pending":
         run.status, run.links, run.checked_at = "pending", None, None
+        run.attempts, run.claim_until = 0, None
     db.commit()

@@ -1,11 +1,13 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app import cv_storage, match_worker, profile_worker, retention, validation_worker
 from app.database import engine
-from app.models import CvLinkCheck
+from app.models import Candidate, CvLinkCheck
 from tests.helpers import client, local_ollama, log_in, ollama_reply
 from tests.test_applications import submit
 from tests.test_candidate_profile import PROFILE
@@ -62,6 +64,10 @@ def test_match_queues_private_report_for_both_intakes(
         )
 
     monkeypatch.setattr(validation_worker, "check_link", check)
+    # Simulate a later refresh failing while the original report is still queued.
+    with Session(engine) as db, db.begin():
+        db.get(Candidate, candidate).match_status = "failed"
+    before["status"] = "failed"
     assert validation_worker.process_one()
     assert not validation_worker.process_one()
     foreign = log_in("outsider@other.example")
@@ -105,3 +111,50 @@ def test_batches_resume_without_repeating_completed_checks(monkeypatch):
     second = validation_worker.check_batch(first)
     assert all(link["status"] == "working" for link in second["links"])
     assert seen == [str(i) for i in range(5)]
+
+
+def expire_lease(candidate):
+    with Session(engine) as db, db.begin():
+        db.get(CvLinkCheck, candidate).claim_until = datetime.now(UTC) - timedelta(
+            seconds=1
+        )
+
+
+def test_transient_failures_back_off_and_stop_after_three_tries(intake, monkeypatch):  # noqa: F811
+    candidate = recruiter_upload(intake, linked_pdf())
+    with Session(engine) as db, db.begin():
+        db.add(CvLinkCheck(candidate_id=candidate))
+
+    def unavailable(state):
+        raise HTTPException(503, "Storage temporarily unavailable")
+
+    monkeypatch.setattr(validation_worker.validation_agent, "invoke", unavailable)
+    for attempt in range(1, 4):
+        assert validation_worker.process_one()
+        assert not validation_worker.process_one()
+        with Session(engine) as db:
+            report = db.get(CvLinkCheck, candidate)
+            assert report.attempts == attempt
+            assert report.status == ("failed" if attempt == 3 else "pending")
+        if attempt < 3:
+            expire_lease(candidate)
+
+
+def test_late_write_after_reclaim_cannot_replace_new_report(intake, monkeypatch):  # noqa: F811
+    candidate = recruiter_upload(intake, linked_pdf())
+    with Session(engine) as db, db.begin():
+        db.add(CvLinkCheck(candidate_id=candidate))
+
+    def finish_late(state):
+        expire_lease(candidate)
+        monkeypatch.setattr(
+            validation_worker.validation_agent, "invoke", lambda state: {"links": []}
+        )
+        assert validation_worker.process_one()
+        return {"links": [{"status": "pending"}]}
+
+    monkeypatch.setattr(validation_worker.validation_agent, "invoke", finish_late)
+    assert validation_worker.process_one()
+    with Session(engine) as db:
+        report = db.get(CvLinkCheck, candidate)
+        assert (report.status, report.links, report.attempts) == ("done", [], 0)

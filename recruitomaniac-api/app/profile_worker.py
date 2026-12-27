@@ -109,7 +109,7 @@ def process_one(clients: AiClients) -> bool:
     return True
 
 
-def run(stop: Event, clients: AiClients):
+def run_profiles(stop: Event, clients: AiClients):
     next_cleanup = datetime.now(UTC)
     while not stop.is_set():
         try:
@@ -121,8 +121,7 @@ def run(stop: Event, clients: AiClients):
                 )
             read_cv = process_one(clients)
             matched = match_worker.process_one(clients)
-            checked_links = validation_worker.process_one()
-            if not read_cv and not matched and not checked_links:
+            if not read_cv and not matched:
                 stop.wait(1)
         except (
             SQLAlchemyError,
@@ -133,6 +132,18 @@ def run(stop: Event, clients: AiClients):
         ) as error:
             logger.error("Candidate processing unavailable: %s", type(error).__name__)
             stop.wait(10)
+
+
+def run(stop: Event, clients: AiClients):
+    # Both the API lifespan and standalone worker use separate queues. Checking
+    # a candidate's websites must never delay another candidate's profile or match.
+    validation = Thread(target=validation_worker.run, args=(stop,), daemon=True)
+    validation.start()
+    try:
+        run_profiles(stop, clients)
+    finally:
+        stop.set()
+        validation.join(timeout=1)
 
 
 @asynccontextmanager

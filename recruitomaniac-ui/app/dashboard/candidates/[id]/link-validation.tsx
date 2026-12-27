@@ -71,7 +71,7 @@ export function LinkValidation({ candidateId }: { candidateId: string }) {
       waiting_for_match: "Link checks will start after the job match.",
       blocked: "Waiting for CV reading and matching to succeed.",
       pending: "Checking public links from the CV…",
-      failed: "The stored PDF could not be read for link validation.",
+      failed: "Link validation could not finish. Select Check again to retry.",
       not_run: "This application has no link report yet.",
       done: report.links.length ? "Checked " + new Date(report.checked_at!).toLocaleString() : "No web links found in the CV.",
     }[report.status]}</p>}
