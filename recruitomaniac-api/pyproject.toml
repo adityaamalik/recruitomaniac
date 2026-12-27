@@ -21,7 +21,6 @@ dependencies = [
     "pypdf>=7.4.0",
     "sqlalchemy>=2.1.9",
     "tld>=0.13,<1",
-    "urllib3>=2.8,<3",
 ]
 
 [dependency-groups]

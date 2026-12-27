@@ -1,6 +1,10 @@
+import asyncio
 from io import BytesIO
+from unittest.mock import AsyncMock
 
+import dns.asyncresolver
 import dns.resolver
+import httpx
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
@@ -40,13 +44,18 @@ def test_pdf_annotations_and_text_share_original_pages():
         (200, "working"),
         (404, "broken"),
         (410, "broken"),
+        (400, "unverified"),
+        (414, "unverified"),
+        (302, "unverified"),
         (403, "unverified"),
         (429, "unverified"),
         (503, "unverified"),
     ],
 )
 def test_observed_status(monkeypatch, code, status):
-    monkeypatch.setattr(public_links, "request_headers", lambda *args: (code, None))
+    monkeypatch.setattr(
+        public_links, "fetch_status", AsyncMock(return_value=(code, None))
+    )
     result = public_links.check_link("https://1.1.1.1/")
     assert result == {"status": status, "detail": f"HTTP {code}"}
 
@@ -63,7 +72,7 @@ def test_observed_status(monkeypatch, code, status):
 )
 def test_excluded_destinations_do_not_connect(monkeypatch, url):
     monkeypatch.setattr(
-        public_links, "request_headers", lambda *a: pytest.fail("unexpected connection")
+        public_links, "fetch_status", lambda *a: pytest.fail("unexpected connection")
     )
     assert public_links.check_link(url)["status"] == "skipped"
 
@@ -71,20 +80,20 @@ def test_excluded_destinations_do_not_connect(monkeypatch, url):
 def test_rechecks_redirect_destination(monkeypatch):
     calls = []
 
-    def request(url, address, timeout):
+    async def request(url, address):
         calls.append(address)
         return 302, "http://127.0.0.1/"
 
-    monkeypatch.setattr(public_links, "request_headers", request)
+    monkeypatch.setattr(public_links, "fetch_status", request)
     assert public_links.check_link("https://1.1.1.1/")["status"] == "skipped"
     assert calls == ["1.1.1.1"]
 
 
 def test_missing_domain(monkeypatch):
-    def missing(*args, **kwargs):
+    async def missing(*args, **kwargs):
         raise dns.resolver.NXDOMAIN
 
-    monkeypatch.setattr(dns.resolver, "resolve_name", missing)
+    monkeypatch.setattr(dns.asyncresolver, "resolve_name", missing)
     assert public_links.check_link("https://missing.example/")["status"] == "broken"
 
 
@@ -100,9 +109,11 @@ def test_mixed_dns_results_skip_the_request(monkeypatch):
         def addresses(self):
             return ["1.1.1.1", "127.0.0.1"]
 
-    monkeypatch.setattr(dns.resolver, "resolve_name", lambda *a, **k: Answers())
     monkeypatch.setattr(
-        public_links, "request_headers", lambda *a: pytest.fail("unexpected connection")
+        dns.asyncresolver, "resolve_name", AsyncMock(return_value=Answers())
+    )
+    monkeypatch.setattr(
+        public_links, "fetch_status", lambda *a: pytest.fail("unexpected connection")
     )
     assert public_links.check_link("https://profile.example")["status"] == "skipped"
 
@@ -110,11 +121,11 @@ def test_mixed_dns_results_skip_the_request(monkeypatch):
 def test_public_redirect_rechecks_and_pins_each_destination(monkeypatch):
     resolved, connected = [], []
 
-    def resolve(host, timeout):
+    async def resolve(host):
         resolved.append(host)
         return ["1.1.1.1" if host == "first.example" else "8.8.8.8"]
 
-    def request(url, address, timeout):
+    async def request(url, address):
         connected.append((url.host, address))
         return (
             (302, "https://second.example/portfolio")
@@ -123,7 +134,35 @@ def test_public_redirect_rechecks_and_pins_each_destination(monkeypatch):
         )
 
     monkeypatch.setattr(public_links, "public_addresses", resolve)
-    monkeypatch.setattr(public_links, "request_headers", request)
+    monkeypatch.setattr(public_links, "fetch_status", request)
     assert public_links.check_link("https://first.example/")["status"] == "working"
     assert resolved == ["first.example", "second.example"]
     assert connected == [("first.example", "1.1.1.1"), ("second.example", "8.8.8.8")]
+
+
+def test_connection_timeout_tries_next_address(monkeypatch):
+    fetch = AsyncMock(side_effect=[httpx.ConnectTimeout("timeout"), (200, None)])
+    monkeypatch.setattr(
+        public_links, "public_addresses", AsyncMock(return_value=["1.1.1.1", "8.8.8.8"])
+    )
+    monkeypatch.setattr(public_links, "fetch_status", fetch)
+    assert public_links.check_link("https://profile.example")["status"] == "working"
+    assert [call.args[1] for call in fetch.await_args_list] == ["1.1.1.1", "8.8.8.8"]
+
+
+def test_deadline_cancels_outstanding_fetch(monkeypatch):
+    closed = []
+
+    async def wait_for_response(*args):
+        try:
+            await asyncio.sleep(10)
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(public_links, "LINK_TIMEOUT", 0.02)
+    monkeypatch.setattr(public_links, "fetch_status", wait_for_response)
+    assert public_links.check_link("https://1.1.1.1") == {
+        "status": "unverified",
+        "detail": "Check timed out",
+    }
+    assert closed == [True]

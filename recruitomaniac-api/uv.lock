@@ -1717,7 +1717,6 @@ dependencies = [
     { name = "pypdf" },
     { name = "sqlalchemy" },
     { name = "tld" },
-    { name = "urllib3" },
 ]
 
 [package.dev-dependencies]
@@ -1745,7 +1744,6 @@ requires-dist = [
     { name = "pypdf", specifier = ">=7.4.0" },
     { name = "sqlalchemy", specifier = ">=2.1.9" },
     { name = "tld", specifier = ">=0.13,<1" },
-    { name = "urllib3", specifier = ">=2.8,<3" },
 ]
 
 [package.metadata.requires-dev]

@@ -1,12 +1,12 @@
 """Observe the HTTP response for a public CV link without loading its content."""
 
+import asyncio
 from ipaddress import ip_address, ip_network
-from time import monotonic
 
+import dns.asyncresolver
 import dns.exception
 import dns.resolver
 import httpx
-import urllib3
 
 GLOBAL_V6 = ip_network("2000::/3")
 # Azure reserves this globally numbered address for host infrastructure.
@@ -19,7 +19,7 @@ class ExcludedDestination(ValueError):
     pass
 
 
-def public_addresses(host: str, timeout: float) -> list[str]:
+async def public_addresses(host: str) -> list[str]:
     # Use absolute DNS names to avoid the machine's private search domains.
     name = host.rstrip(".")
     try:
@@ -29,7 +29,9 @@ def public_addresses(host: str, timeout: float) -> list[str]:
             (".localhost", ".local", ".internal", ".home.arpa")
         ):
             raise ExcludedDestination
-        answers = dns.resolver.resolve_name(name + ".", lifetime=timeout, search=False)
+        answers = await dns.asyncresolver.resolve_name(
+            name + ".", lifetime=LINK_TIMEOUT, search=False
+        )
         addresses = [ip_address(value) for value in answers.addresses()]
     if not addresses:
         raise dns.resolver.NoAnswer
@@ -48,75 +50,72 @@ def public_addresses(host: str, timeout: float) -> list[str]:
     return [str(ip) for ip in sorted(addresses, key=lambda a: a.version)]
 
 
-def request_headers(url: httpx.URL, address: str, timeout: float):
+async def fetch_status(url: httpx.URL, address: str) -> tuple[int, str | None]:
     host = url.raw_host.decode("ascii")
-    # Connect to the vetted IP directly. Keep the original host for TLS verification
-    # and virtual hosting, avoiding a second DNS lookup or proxy-provided routing.
-    if url.scheme == "https":
-        pool = urllib3.HTTPSConnectionPool(
-            address, 443, server_hostname=host, assert_hostname=host
-        )
-    else:
-        pool = urllib3.HTTPConnectionPool(address, 80)
-    host_header = f"[{host}]" if ":" in host else host
-    with (
-        pool,
-        pool.urlopen(
+    # Pin the TCP connection to the vetted IP, preserving the original TLS and HTTP host.
+    # A fresh client per hop also keeps cookies and connections out of subsequent hops.
+    async with (
+        httpx.AsyncClient(
+            trust_env=False, timeout=httpx.Timeout(LINK_TIMEOUT, connect=3)
+        ) as client,
+        client.stream(
             "GET",
-            url.raw_path.decode("ascii"),
-            headers={"Host": host_header, "User-Agent": "Recruitomaniac-LinkCheck/1.0"},
-            timeout=urllib3.Timeout(total=timeout, connect=min(3, timeout)),
-            redirect=False,
-            retries=False,
-            preload_content=False,
+            url.copy_with(host=address),
+            headers={
+                "Host": f"[{host}]" if ":" in host else host,
+                "User-Agent": "Recruitomaniac-LinkCheck/1.0",
+            },
+            extensions={"sni_hostname": host},
         ) as response,
     ):
-        return response.status, response.headers.get("Location")
+        return response.status_code, response.headers.get("Location")
 
 
-def check_link(raw: str) -> dict:
-    deadline = monotonic() + LINK_TIMEOUT
+async def observe(raw: str) -> dict:
+    url = httpx.URL(raw)
     seen = set()
-    try:
-        url = httpx.URL(raw)
-        for _ in range(MAX_REDIRECTS + 1):
-            if (
-                url.scheme not in ("http", "https")
-                or not url.host
-                or url.userinfo
-                or "%" in url.host
-                or url.port is not None
-            ):
-                raise ExcludedDestination
-            key = str(url.copy_with(fragment=None))
-            if key in seen:
-                return {"status": "broken", "detail": "Redirect loop"}
-            seen.add(key)
-            remaining = deadline - monotonic()
-            if remaining <= 0:
+    for _ in range(MAX_REDIRECTS + 1):
+        # IPv6 zone IDs select a local interface and are outside the public-link policy.
+        if (
+            url.scheme not in ("http", "https")
+            or not url.host
+            or url.userinfo
+            or "%" in url.host
+            or url.port is not None
+        ):
+            raise ExcludedDestination
+        key = str(url.copy_with(fragment=None))
+        if key in seen:
+            return {"status": "unverified", "detail": "Redirect loop"}
+        seen.add(key)
+        addresses = await public_addresses(url.raw_host.decode("ascii"))
+        for index, address in enumerate(addresses):
+            try:
+                code, location = await fetch_status(url, address)
                 break
-            addresses = public_addresses(url.raw_host.decode("ascii"), remaining)
-            for address in addresses:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise TimeoutError
-                try:
-                    code, location = request_headers(url, address, remaining)
-                    break
-                except urllib3.exceptions.NewConnectionError:
-                    if address == addresses[-1]:
-                        raise
-            if code in (301, 302, 303, 307, 308) and location:
-                url = url.join(location)
-                continue
-            if 200 <= code < 300:
-                status = "working"
-            elif code in (400, 404, 410, 414) or (300 <= code < 400 and not location):
-                status = "broken"
-            else:
-                status = "unverified"
-            return {"status": status, "detail": f"HTTP {code}"}
-        return {"status": "unverified", "detail": "Check limit reached"}
+            except (httpx.ConnectTimeout, httpx.ConnectError):
+                if index + 1 == len(addresses):
+                    raise
+        if code in (301, 302, 303, 307, 308) and location:
+            url = url.join(location)
+            continue
+        if 200 <= code < 300:
+            status = "working"
+        elif code in (404, 410):
+            status = "broken"
+        else:
+            status = "unverified"
+        return {"status": status, "detail": f"HTTP {code}"}
+    return {"status": "unverified", "detail": "Redirect limit reached"}
+
+
+async def bounded_check(raw: str) -> dict:
+    try:
+        # One cancellation deadline covers DNS, every address, redirects and partial headers.
+        async with asyncio.timeout(LINK_TIMEOUT):
+            return await observe(raw)
+    except TimeoutError:
+        return {"status": "unverified", "detail": "Check timed out"}
     except ExcludedDestination:
         return {
             "status": "skipped",
@@ -124,7 +123,11 @@ def check_link(raw: str) -> dict:
         }
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
         return {"status": "broken", "detail": "Domain has no address"}
-    except (dns.exception.DNSException, urllib3.exceptions.HTTPError, OSError):
+    except (dns.exception.DNSException, httpx.HTTPError, OSError):
         return {"status": "unverified", "detail": "Could not confirm availability"}
     except (ValueError, httpx.InvalidURL, UnicodeError):
         return {"status": "unverified", "detail": "Invalid web address"}
+
+
+def check_link(raw: str) -> dict:
+    return asyncio.run(bounded_check(raw))

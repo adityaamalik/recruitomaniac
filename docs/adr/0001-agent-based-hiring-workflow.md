@@ -56,7 +56,7 @@ flowchart TD
 
 The workflow owns stage transitions and records agent actions, tool outcomes, and pending approvals so the recruiter can see what has completed and what is waiting. The hiring manager owns shortlisting, additional rounds, and the decision to prepare an offer. Automatic sourcing outreach grants permission to invite someone to apply. Offer approval remains a separate human decision.
 
-The validation stage uses a deterministic LangGraph workflow for extraction and HTTP checks. It needs no model call. New matches queue automatically and recruiters can request a check on older matches. The worker checks public HTTP and HTTPS destinations on standard ports, including redirects. Missing pages or domains are marked broken. Restricted or inconclusive responses are marked unverified. Email addresses are ignored.
+The validation stage uses a deterministic LangGraph workflow for extraction and HTTP checks. It needs no model call. New matches queue automatically and recruiters can request a check on older matches. The worker checks public HTTP and HTTPS destinations on standard ports, including redirects. Missing pages or domains are marked broken. A destination outside the public-address or standard-port policy is marked skipped. Restricted responses, timeouts, redirect loops and other inconclusive responses are marked unverified. A single 12-second deadline covers DNS and every request for one link. Email addresses are ignored.
 
 The CV analysis pilot uses LangGraph inside the existing profile worker. The agent can inspect a page, search the current document, and submit for extraction. It records the tool outcome and page numbers in the application’s AI history. Queries, excerpts and graph state stay out of that history.
 
