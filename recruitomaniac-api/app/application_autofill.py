@@ -1,6 +1,7 @@
 """Suggest editable application values using only the submitted CV."""
 
 import re
+from itertools import islice
 from urllib.parse import unquote
 
 import httpx
@@ -8,8 +9,9 @@ import phonenumbers
 import pycountry
 
 from app.cv_links import page_uris
-from app.cv_text import open_cv_pdf, page_text
+from app.cv_text import CvTextError, open_cv_pdf
 
+PREVIEW_PAGES = 5
 EMAIL = re.compile(r"[\w.!#$%&'*+/=?^_\x60{|}~-]+@[\w-]+(?:\.[\w-]+)+")
 NAME_WORD = r"[^\W\d_]+(?:[’'.-][^\W\d_]+)*\.?"
 ROLE_OR_HEADING = re.compile(
@@ -72,8 +74,12 @@ def web_url(value):
 
 def application_suggestions(pdf: bytes, questions: list[str]) -> dict[str, str]:
     with open_cv_pdf(pdf) as reader:
-        pages = page_text(reader)
-        annotations = [uri for page in reader.pages for uri in page_uris(page)]
+        # Preview is optional. Only screening after submission needs the entire CV.
+        preview_pages = list(islice(reader.pages, PREVIEW_PAGES))
+        pages = [page.extract_text().strip() for page in preview_pages]
+        if not any(pages):
+            raise CvTextError("The preview has no readable text.")
+        annotations = [uri for page in preview_pages for uri in page_uris(page)]
     lines = [
         line.strip() for page in pages for line in page.splitlines() if line.strip()
     ]
@@ -144,9 +150,7 @@ def application_suggestions(pdf: bytes, questions: list[str]) -> dict[str, str]:
         if key == "portfolio":
             value = web_url(value)
             if not value and any(
-                re.fullmatch(
-                    r"portfolio(?: (?:url|website|link))?\s*:?", line, re.IGNORECASE
-                )
+                re.fullmatch(rf"{QUESTION_LABELS[key]}\s*:?", line, re.IGNORECASE)
                 for line in lines
             ):
                 targets = {
@@ -159,6 +163,7 @@ def application_suggestions(pdf: bytes, questions: list[str]) -> dict[str, str]:
         elif key == "willing_to_relocate":
             value = value.capitalize() if value.casefold() in ("yes", "no") else ""
         values[key] = value
+    # Offer values the final application can accept (40 characters for phone, 200 for text).
     return {
         key: value
         for key, value in values.items()

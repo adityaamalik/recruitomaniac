@@ -206,3 +206,22 @@ def test_cv_first_preview_then_submit_reviewed_details(store):
     )
     client.post(f"/recruiter/openings/{opening}/close", headers=owner)
     assert client.post(url, files=files).status_code == 404
+
+
+def test_preview_limits_chunked_requests_and_preserves_manual_submission(
+    store, monkeypatch
+):
+    from app import preview_limits
+
+    owner = log_in("owner@sample.example")
+    opening = publish(owner, ready_job(owner), ["portfolio"]).json()["id"]
+    url = f"/openings/{opening}/application-preview"
+    response = client.post(
+        url,
+        content=iter([b"--cv\r\n", b"a" * preview_limits.MAX_BODY]),
+        headers={"Content-Type": "multipart/form-data; boundary=cv"},
+    )
+    assert response.status_code == 413
+    monkeypatch.setattr(preview_limits, "PREVIEWS_PER_MINUTE", 1)
+    assert client.post(url, files={"cv": ("test.pdf", b"")}).status_code == 429
+    assert submit(opening, answers={}).status_code == 204

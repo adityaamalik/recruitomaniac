@@ -15,9 +15,11 @@ from app.cv_text import CvTextError
 from app.cv_uploads import store_candidates, validate_pdf
 from app.database import DbSession
 from app.models import Applicant, Candidate, Job, Opening
+from app.preview_limits import MAX_BODY, PreviewRoute
 from app.routes.openings import Question, company_opening
 
 router = APIRouter(tags=["applications"])
+preview_router = APIRouter(route_class=PreviewRoute)
 ShortText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]
@@ -57,7 +59,11 @@ class Application(BaseModel):
             raise HTTPException(422, "Select Yes or No for relocation.")
 
 
-@router.post("/openings/{opening_id}/application-preview")
+@preview_router.post(
+    "/openings/{opening_id}/application-preview",
+    max_body_size=MAX_BODY,
+    form_limits={"max_files": 1, "max_fields": 0},
+)
 def preview_application(
     opening_id: uuid.UUID, cv: UploadFile, db: DbSession, response: Response
 ) -> dict[str, str]:
@@ -74,6 +80,9 @@ def preview_application(
         raise HTTPException(
             422, "Could not autofill from this PDF. Enter your details manually."
         ) from None
+
+
+router.include_router(preview_router)
 
 
 @router.post("/openings/{opening_id}/applications", status_code=204)

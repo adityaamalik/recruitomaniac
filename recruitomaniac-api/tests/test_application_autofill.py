@@ -33,3 +33,12 @@ def test_skills_only_provide_no_suggestions():
 def test_labeled_national_phone_without_location():
     pdf = make_pdf(b"BT /F1 10 Tf (Phone: 020 7946 0958) Tj ET")
     assert application_suggestions(pdf, []) == {"phone": "020 7946 0958"}
+
+
+def test_preview_only_suggests_from_first_five_pages():
+    first = b"BT /F1 10 Tf (Name: Alex Example) Tj ET"
+    late = b"BT /F1 10 Tf (Expected salary: 120000) Tj ET"
+    result = application_suggestions(
+        make_pdf(first, first, first, first, first, late), ["expected_salary"]
+    )
+    assert result == {"name": "Alex Example"}
