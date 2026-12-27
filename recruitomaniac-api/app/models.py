@@ -291,3 +291,18 @@ class Applicant(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(unique=True)
+
+
+class SourcingReport(Base):
+    """The latest search and last successful set of prospects for one public opening."""
+
+    __tablename__ = "sourcing_reports"
+    opening_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("openings.id", ondelete="CASCADE"), primary_key=True
+    )
+    # A report with a live claim is running. An expired claim can be replaced on request.
+    run_id: Mapped[uuid.UUID | None]
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None]
+    prospects: Mapped[list[dict]] = mapped_column(JSONB, server_default="[]")
