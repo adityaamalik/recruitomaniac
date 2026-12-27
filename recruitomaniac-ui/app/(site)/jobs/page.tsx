@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { Icon } from "../../_components/icon";
+import { emptyClass, FormMessage } from "../../_components/ui";
 import { API_URL } from "../../_lib/api";
 import type { Opening } from "../../_lib/openings";
 
@@ -13,22 +15,24 @@ async function OpenJobs() {
   }).catch(() => null);
   if (!response?.ok)
     return (
-      <p role="alert">Could not load openings. Please refresh to try again.</p>
+      <FormMessage type="error">Could not load openings. Please refresh to try again.</FormMessage>
     );
   const jobs: Opening[] = await response.json();
-  if (!jobs.length) return <p>There are no open jobs right now.</p>;
+  if (!jobs.length) return <p className={emptyClass}>There are no open jobs right now.</p>;
   return (
-    <ul className="divide-y divide-(--line) border-y border-(--line)">
+    <ul className="space-y-3">
       {jobs.map((job) => (
         <li key={job.id}>
           <Link
-            className="block rounded-lg px-3 py-6 hover:bg-(--surface)"
+            className="flex items-center gap-3 rounded-xl border border-(--line) bg-white p-4 shadow-sm hover:border-(--accent) focus-visible:outline-(--accent) sm:px-5"
             href={`/jobs/${job.id}`}
           >
-            <h2 className="text-xl font-semibold">{job.title}</h2>
-            <p className="mt-1 text-(--body)">
-              {job.company} · {job.location}
-            </p>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent-soft) text-(--accent)"><Icon name="briefcase" /></span>
+            <div className="min-w-0 flex-1 wrap-anywhere">
+              <h2 className="text-base font-semibold">{job.title}</h2>
+              <p className="mt-1 text-sm text-(--body)">{job.company} · {job.location}</p>
+            </div>
+            <Icon name="arrow" className="size-4 shrink-0 text-(--accent)" />
           </Link>
         </li>
       ))}
@@ -38,9 +42,9 @@ async function OpenJobs() {
 
 export default function JobsPage() {
   return (
-    <section className="mx-auto max-w-4xl space-y-8 px-5 py-14">
-      <h1 className="text-4xl font-semibold tracking-tight">Open jobs</h1>
-      <Suspense fallback={<p>Loading openings…</p>}>
+    <section className="mx-auto max-w-4xl space-y-5 px-4 py-10 sm:px-6">
+      <h1 className="text-3xl font-semibold tracking-tight">Open jobs</h1>
+      <Suspense fallback={<p role="status">Loading openings…</p>}>
         <OpenJobs />
       </Suspense>
     </section>

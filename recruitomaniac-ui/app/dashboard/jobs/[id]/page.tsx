@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { BackLink } from "../../../_components/ui";
 import { Suspense } from "react";
 import { JobDetails } from "./job-details";
 
@@ -14,12 +14,7 @@ type Props = PageProps<"/dashboard/jobs/[id]">;
 export default function JobPage({ params }: Props) {
   return (
     <div className="mx-auto max-w-3xl">
-      <Link
-        href="/dashboard"
-        className="text-sm font-medium text-(--body) hover:text-(--ink)"
-      >
-        ← Dashboard
-      </Link>
+      <BackLink href="/dashboard">Dashboard</BackLink>
 
       {/* The ID is only known when someone opens the page. <Suspense> shows the
           fallback until then, so Next.js can prepare the rest of the page early. */}

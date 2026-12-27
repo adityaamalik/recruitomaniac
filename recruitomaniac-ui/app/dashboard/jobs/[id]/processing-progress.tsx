@@ -12,7 +12,7 @@ const steps = ["Application received", "Read PDF text", "Validate profile", "Mat
 
 export function ProcessingProgress({ progress }: { progress: ProcessingState }) {
   const waiting = progress.delayed || ["paused", "recovering", "queued", "waiting_for_match"].includes(progress.phase);
-  return <section aria-label="CV processing progress" className="space-y-3 rounded-xl border border-(--line) p-4">
+  const milestones = <div className="space-y-3">
     <ol className="grid gap-3 sm:grid-cols-4">
       {steps.map((label, index) => {
         const done = index < progress.completed_steps;
@@ -26,9 +26,17 @@ export function ProcessingProgress({ progress }: { progress: ProcessingState }) 
       })}
     </ol>
     <p role="status">{progress.message}</p>
-    {progress.last_update && <p className="text-xs text-(--subtle)">Last recorded update · {new Date(progress.last_update).toLocaleString()}</p>}
+    {progress.last_update && <p className="text-sm text-(--subtle)">Last recorded update · {new Date(progress.last_update).toLocaleString()}</p>}
     {(progress.delayed || progress.phase === "recovering") && progress.recovery_at && <p className="text-sm">
       Eligible for automatic recovery at {new Date(progress.recovery_at).toLocaleTimeString()}. A running worker is needed to resume processing.
     </p>}
-  </section>;
+  </div>;
+
+  if (progress.phase === "complete") return (
+    <details className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
+      <summary className="cursor-pointer font-semibold">CV processing complete</summary>
+      <div className="mt-3">{milestones}</div>
+    </details>
+  );
+  return <section aria-label="CV processing progress" className="rounded-xl border border-(--line) bg-white p-4">{milestones}</section>;
 }

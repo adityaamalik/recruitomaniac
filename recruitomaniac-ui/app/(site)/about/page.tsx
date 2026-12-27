@@ -35,7 +35,7 @@ export default function AboutPage() {
         text="Recruitomaniac gives every company the hiring power of a full recruitment agency, without taking people away from their jobs."
       />
 
-      <section className="mx-auto max-w-3xl px-4 pb-24 sm:px-6">
+      <section className="mx-auto max-w-3xl px-4 pt-8 pb-16 sm:px-6">
         <h2 className="text-3xl font-semibold tracking-tight text-(--ink) sm:text-4xl">
           Why we built it
         </h2>
@@ -64,9 +64,9 @@ export default function AboutPage() {
           {values.map((value) => (
             <article
               key={value.title}
-              className="rounded-3xl border border-(--line) bg-white p-8"
+              className="rounded-2xl border border-(--line) bg-white p-5 sm:p-6"
             >
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent-soft) text-(--accent)">
+              <span className="flex size-12 items-center justify-center rounded-xl bg-(--accent-soft) text-(--accent)">
                 <Icon name={value.icon} className="size-6" />
               </span>
               <h3 className="mt-5 text-xl font-semibold text-(--ink)">{value.title}</h3>

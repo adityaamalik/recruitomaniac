@@ -32,17 +32,17 @@ export default function ContactPage() {
       <PageIntro
         eyebrow="Contact"
         title="Let's talk about your hiring"
-        text="Send us a message and our team will get back to you."
+        text="Explore the demo contact form for product, pricing, and support enquiries."
       />
 
-      <section className="mx-auto grid max-w-6xl gap-10 px-4 pb-24 sm:px-6 lg:grid-cols-5 lg:px-8">
+      <section className="mx-auto grid max-w-6xl gap-6 px-4 pt-8 pb-16 sm:px-6 lg:grid-cols-5 lg:px-8">
         <ul className="space-y-4 lg:col-span-2">
           {topics.map((topic) => (
             <li
               key={topic.title}
-              className="flex gap-4 rounded-3xl border border-(--line) bg-(--surface) p-6"
+              className="flex gap-4 rounded-2xl border border-(--line) bg-(--surface) p-5"
             >
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-(--accent-soft) text-(--accent)">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-(--accent-soft) text-(--accent)">
                 <Icon name={topic.icon} />
               </span>
               <div>

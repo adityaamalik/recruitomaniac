@@ -5,6 +5,7 @@ import {
   fieldClass,
   FormMessage,
   primaryButton,
+  panelClass,
 } from "../../../_components/ui";
 import { API_URL } from "../../../_lib/api";
 import { questionLabels, type OpeningDetails } from "../../../_lib/openings";
@@ -90,17 +91,18 @@ export function ApplicationForm({ opening }: { opening: OpeningDetails }) {
 
   return (
     <form
+      id="application"
       onSubmit={submit}
-      className="space-y-5 rounded-3xl border border-(--line) p-5 sm:p-8"
+      className={`${panelClass} scroll-mt-32 space-y-4 text-sm`}
     >
-      <h2 className="text-2xl font-semibold">Apply for this job</h2>
+      <h2 className="text-lg font-semibold">Apply for this job</h2>
       <p className="text-sm text-(--body)">
         This is a demo. Use fictional contact details and a sample CV.
         Submitting creates a candidate record with your email.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         {contactFields.map(({ key, label, type, complete }) => (
-          <label key={key}>
+          <label key={key} className="font-medium">
             {label}
             <input
               required
@@ -139,7 +141,7 @@ export function ApplicationForm({ opening }: { opening: OpeningDetails }) {
         CV (PDF, up to 5 MB)
         <input
           required
-          className={fieldClass}
+          className={`${fieldClass} min-w-0 file:mr-3 file:cursor-pointer file:rounded-full file:bg-(--accent-soft) file:px-3 file:py-1 file:font-semibold file:text-(--accent)`}
           type="file"
           name="cv"
           accept=".pdf,application/pdf"

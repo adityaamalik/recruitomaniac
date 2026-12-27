@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FormMessage, LoginExpiredMessage } from "../../../_components/ui";
+import { Icon } from "../../../_components/icon";
+import { FormMessage, LoginExpiredMessage, primaryButton, secondaryButton } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import { formatDate } from "../../../_lib/job-description";
 import { CandidateProfile } from "./candidate-profile";
@@ -15,6 +16,7 @@ export function RecruiterUploads({ jobId }: { jobId: string }) {
   const [error, setError] = useState<React.ReactNode>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -77,30 +79,41 @@ export function RecruiterUploads({ jobId }: { jobId: string }) {
     }
   }
 
+  const disabled = busy || items === null;
   return (
-    <section className="mt-6 space-y-4 rounded-2xl border border-(--line) bg-white p-6">
-      <h2 className="text-xl font-semibold">Recruiter CV uploads</h2>
+    <div className="space-y-4 text-sm leading-6">
       <label
-        className="block rounded-xl border border-dashed border-(--line) p-4 focus-within:border-(--accent)"
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
+        className={`relative flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-4 focus-within:ring-2 focus-within:ring-(--accent) sm:p-5 ${dragging ? "border-(--accent) bg-(--accent-soft)" : "border-(--line) bg-(--surface)"}`}
+        onDragOver={event => {
           event.preventDefault();
+          if (!disabled) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={event => {
+          event.preventDefault();
+          setDragging(false);
           void upload(Array.from(event.dataTransfer.files));
         }}
       >
-        <span className="block font-semibold">
-          Choose or drop sample PDFs to upload
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent-soft) text-(--accent)">
+          <Icon name="document" />
         </span>
-        <span className="block text-sm text-(--subtle)">
-          Use fictional CVs, up to 5 MB per file.
+        <span className="min-w-0 flex-1 basis-40">
+          <span className="block text-base font-semibold">Drop CVs here</span>
+          <span id="cv-upload-hint" className="block text-(--body)">Fictional PDFs · up to 5 MB per file</span>
+        </span>
+        <span aria-hidden="true" className={`${primaryButton} px-4 py-2 ${disabled ? "opacity-60" : ""}`}>
+          {busy ? "Uploading…" : "Choose PDFs"}
         </span>
         <input
-          className="mt-3 block w-full text-sm file:mr-3 file:cursor-pointer file:rounded-full file:bg-(--surface) file:px-4 file:py-2 file:font-semibold"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
           type="file"
+          aria-label="Choose CV PDFs"
+          aria-describedby="cv-upload-hint"
           accept=".pdf,application/pdf"
           multiple
-          disabled={busy || items === null}
-          onChange={(event) => {
+          disabled={disabled}
+          onChange={event => {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";
             void upload(files);
@@ -109,39 +122,36 @@ export function RecruiterUploads({ jobId }: { jobId: string }) {
       </label>
       {error && <FormMessage type="error">{error}</FormMessage>}
       {items === null && error && (
-        <button
-          type="button"
-          className="font-semibold underline"
-          onClick={() => {
-            setError(null);
-            setAttempt(attempt + 1);
-          }}
-        >
-          Retry loading CVs
-        </button>
+        <button type="button" className={`${secondaryButton} px-4 py-2`} onClick={() => {
+          setError(null);
+          setAttempt(value => value + 1);
+        }}>Retry loading CVs</button>
       )}
-      <p role="status" className="text-sm text-(--subtle)">
-        {busy
-          ? "Uploading…"
-          : notice || (items === null && !error ? "Loading uploaded CVs…" : "")}
+      <p role="status" className={notice ? "rounded-xl bg-emerald-50 px-4 py-2 text-emerald-900" : "text-(--body) empty:hidden"}>
+        {busy ? "Uploading…" : notice || (items === null && !error ? "Loading uploaded CVs…" : "")}
       </p>
-      {items?.length === 0 && <p>No recruiter uploads yet.</p>}
-      {items && items.length > 0 && (
-        <ul className="divide-y divide-(--line)">
-          {items.map((cv) => (
-            <li
-              key={cv.id}
-              className="flex flex-wrap items-baseline justify-between gap-2 break-all py-2"
-            >
-              <CvLink candidateId={cv.id} filename={cv.original_filename} />
-              <span className="text-sm text-(--subtle)">
-                {formatDate(cv.created_at)}
-              </span>
-              <CandidateProfile candidateId={cv.id} />
-            </li>
-          ))}
-        </ul>
+      {items && (
+        <section className="space-y-3">
+          <h3 className="font-semibold">Uploaded CVs ({items.length})</h3>
+          {items.length === 0 && <p className="rounded-xl border border-dashed border-(--line) p-4 text-(--body)">No recruiter uploads yet.</p>}
+          <ul className="space-y-3">
+            {items.map(cv => (
+              <li key={cv.id} className="overflow-hidden rounded-xl border border-(--line) bg-white shadow-sm">
+                <div className="flex items-start gap-3 p-4 sm:px-5">
+                  <Icon name="document" className="mt-0.5 size-5 shrink-0 text-(--accent)" />
+                  <div className="min-w-0 wrap-anywhere">
+                    <CvLink candidateId={cv.id} filename={cv.original_filename} />
+                    <p className="mt-1 text-(--body)">Uploaded {formatDate(cv.created_at)}</p>
+                  </div>
+                </div>
+                <div className="border-t border-(--line) bg-(--surface) px-4 py-3 sm:px-5">
+                  <CandidateProfile candidateId={cv.id} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-    </section>
+    </div>
   );
 }

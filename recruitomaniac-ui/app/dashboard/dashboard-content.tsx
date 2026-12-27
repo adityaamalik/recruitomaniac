@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormMessage, primaryButton, secondaryButton } from "../_components/ui";
+import { FormMessage, panelClass, primaryButton, secondaryButton } from "../_components/ui";
 import { logOut } from "../_lib/auth";
 import { useCurrentUser } from "../_lib/use-current-user";
 import { JobList } from "./job-list";
@@ -25,21 +25,20 @@ export function DashboardContent() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-3xl border border-(--line) bg-white p-6 sm:p-8">
+    <div className="space-y-4">
+      <section className={panelClass}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Welcome</h1>
-            <p className="mt-2 text-(--body)">
+            <h1 className="text-2xl font-semibold tracking-tight">Recruiter dashboard</h1>
+            <p className="mt-2 wrap-anywhere text-sm text-(--body)">
               You&apos;re logged in as{" "}
               <span className="font-semibold text-(--ink)">{user.email}</span>.
             </p>
           </div>
-          <Link className="font-semibold underline" href="/dashboard/ai-usage">AI usage</Link>
           <button
             type="button"
             onClick={handleLogOut}
-            className={`${secondaryButton} px-6 py-2.5`}
+            className={`${secondaryButton} px-4 py-2 text-sm`}
           >
             Log out
           </button>
@@ -60,10 +59,10 @@ export function DashboardContent() {
         </div>
       </section>
 
-      <section className="rounded-3xl border border-(--line) bg-white p-6 sm:p-8">
+      <section className={panelClass}>
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-2xl font-semibold tracking-tight">Job descriptions</h2>
-          <Link href="/dashboard/jobs/new" className={`${primaryButton} px-6 py-2.5`}>
+          <h2 className="text-lg font-semibold tracking-tight">Published jobs</h2>
+          <Link href="/dashboard/jobs/new" className={`${primaryButton} px-4 py-2 text-sm`}>
             Write a job description
           </Link>
         </div>

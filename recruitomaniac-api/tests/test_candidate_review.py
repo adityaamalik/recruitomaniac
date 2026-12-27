@@ -76,11 +76,19 @@ def test_rank_zero_before_unscored_and_filter_stale_matches(store):  # noqa: F81
                 PROFILE,
             )
             row.match_status, row.match_result = "done", {"score": score}
+            if score != 100:
+                row.match_result["findings"] = [{"supported": False}]
             _, row.match_key = match_inputs(db, row)
             if score == 80:
                 row.match_key = "older-version"
     result = client.get(path + "?view=review", headers=owner).json()
     assert [item["score"] for item in result] == [100, 0, None, None]
+    assert [(r["supported_count"], r["requirement_count"]) for r in result] == [
+        (None, None),
+        (0, 1),
+        (None, None),
+        (None, None),
+    ]
     assert (
         next(item for item in result if item["id"] == records[2]["id"])["match_status"]
         == "stale"

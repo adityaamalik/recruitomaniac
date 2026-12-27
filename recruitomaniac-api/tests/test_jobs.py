@@ -89,7 +89,14 @@ def test_list_shows_the_company_jobs_newest_first(empty_tables):
     jobs = response.json()
     assert [job["title"] for job in jobs] == ["Second job", "First job"]
     # The list is short: no brief or description in it.
-    assert set(jobs[0]) == {"id", "title", "status", "created_by", "created_at"}
+    assert set(jobs[0]) == {
+        "id",
+        "title",
+        "status",
+        "created_by",
+        "created_at",
+        "has_opening",
+    }
 
 
 def test_list_starts_empty(empty_tables):

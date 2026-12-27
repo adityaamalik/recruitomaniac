@@ -7,6 +7,7 @@ import {
   LoginExpiredMessage,
   fieldClass,
   primaryButton,
+  panelClass,
 } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { JobDescription } from "../../../_lib/job-description";
@@ -152,7 +153,7 @@ export function NewJobForm() {
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+      <form onSubmit={handleSubmit} className={`${panelClass} mt-4 space-y-4 text-sm`}>
         <label className="block text-sm font-medium text-(--ink)">
           About the role
           <textarea

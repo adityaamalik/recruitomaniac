@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../../_lib/api";
 import { ProcessingProgress, type ProcessingState } from "./processing-progress";
-import { FormMessage } from "../../../_components/ui";
+import { Icon } from "../../../_components/icon";
+import { FormMessage, secondaryButton } from "../../../_components/ui";
 
 type Finding = { requirement: string; supported: boolean; evidence: string[]; reason?: string };
 type MatchReport = {
@@ -12,21 +13,34 @@ type MatchReport = {
   profile_error: string | null;
   stale: boolean;
   budget_paused: boolean;
-  result: { score: number; summary: string; findings: Finding[] } | null;
+  result: { score: number; summary: string; findings?: Finding[] } | null;
 };
 
-function Findings({ title, items }: { title: string; items: Finding[] }) {
-  return <section className="space-y-3">
-    <h2 className="text-xl font-semibold">{title}</h2>
-    {items.length === 0 && <p>No requirements in this category.</p>}
-    <ul className="space-y-4">{items.map(item => <li key={item.requirement} className="rounded-xl border border-(--line) p-4">
-      <h3 className="font-semibold">{item.requirement}</h3>
-      <p className="mt-2">{item.reason || (item.supported
-        ? "The cited profile evidence supports this requirement."
-        : "The profile does not establish all parts of this requirement.")}</p>
-      {item.evidence.length > 0 && <p className="mt-2 text-sm">Profile evidence · {item.evidence.join(", ")}</p>}
-    </li>)}</ul>
-  </section>;
+function Findings({ supported, items }: { supported: boolean; items: Finding[] }) {
+  const title = supported ? "Matched requirements" : "Requirements needing more evidence";
+  const color = supported ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900";
+  return (
+    <section className="overflow-hidden rounded-xl border border-(--line) bg-white">
+      <h2 className={`flex items-center gap-2 px-4 py-3 text-base font-semibold ${color}`}>
+        <Icon name={supported ? "check" : "minus"} className="size-4 shrink-0" />
+        {title} ({items.length})
+      </h2>
+      {items.length === 0 && <p className="p-4 text-(--body)">No requirements in this category.</p>}
+      <ul className="divide-y divide-(--line)">
+        {items.map(item => (
+          <li key={item.requirement} className="space-y-2 p-4">
+            <h3 className="font-semibold">{item.requirement}</h3>
+            <p>{item.reason || (item.supported
+              ? "The cited profile evidence supports this requirement."
+              : "The profile does not establish all parts of this requirement.")}</p>
+            {item.evidence.length > 0 && <p className="rounded-lg bg-(--surface) px-3 py-2">
+              <strong>Profile evidence</strong> · {item.evidence.join(", ")}
+            </p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 export function CandidateMatch({ candidateId, expanded = false }: { candidateId: string; expanded?: boolean }) {
@@ -77,23 +91,27 @@ export function CandidateMatch({ candidateId, expanded = false }: { candidateId:
     finally { setBusy(false); }
   }
 
-  const content = <div className="space-y-5 wrap-anywhere">
+  const content = <div className="space-y-4 wrap-anywhere text-sm leading-6">
     {error && <FormMessage type="error">{error}</FormMessage>}
-    {error && <button className="underline" onClick={() => setRefresh(value => value + 1)}>Refresh match</button>}
+    {error && <button className={`${secondaryButton} px-4 py-2`} onClick={() => setRefresh(value => value + 1)}>Refresh match</button>}
     {!report && !error && <p role="status">Loading match…</p>}
     {report?.profile_status === "failed" && <FormMessage type="error">{report.profile_error || "The CV could not be read."}</FormMessage>}
     {progress && <ProcessingProgress progress={progress} />}
     {report?.status === "failed" && <FormMessage type="error">Matching could not finish. Check the AI processing history for the failed attempt, then retry.</FormMessage>}
-    {report?.stale && <p>The job or matching configuration has changed since this report. Check again for an updated result.</p>}
+    {report?.stale && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">The job or matching configuration has changed since this report. Check again for an updated result.</p>}
     {report?.result && <>
-      <p className="text-xl"><strong>{report.result.score}% requirement coverage</strong></p>
-      <p>{report.result.summary}</p>
-      <Findings title="Matched requirements" items={report.result.findings.filter(item => item.supported)} />
-      <Findings title="Requirements needing more evidence" items={report.result.findings.filter(item => !item.supported)} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-(--line) bg-(--accent-soft) p-4">
+        <p className="font-semibold text-(--accent)"><span className="text-2xl tabular-nums">{report.result.score}%</span> requirement coverage</p>
+        <p>{report.result.summary}</p>
+      </div>
+      {report.result.findings ? <>
+        <Findings supported items={report.result.findings.filter(item => item.supported)} />
+        <Findings supported={false} items={report.result.findings.filter(item => !item.supported)} />
+      </> : <p>Requirement details are unavailable for this saved report.</p>}
       <p className="text-sm">Review the original CV before making a hiring decision. Missing evidence can be clarified with the candidate.</p>
     </>}
     {report && (report.profile_status === "failed" || (report.status !== "pending" && (report.stale || report.status === "failed"))) &&
-      <button type="button" className="font-semibold underline" disabled={busy} onClick={() => void retry()}>
+      <button type="button" className={`${secondaryButton} px-4 py-2`} disabled={busy} onClick={() => void retry()}>
         {busy ? "Queuing…" : report.profile_status === "failed" ? "Retry CV reading" : "Check again"}
       </button>}
   </div>;

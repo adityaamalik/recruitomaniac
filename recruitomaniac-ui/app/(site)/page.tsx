@@ -225,9 +225,9 @@ function FeatureCard({
 }) {
   return (
     <article
-      className={`group flex flex-col overflow-hidden rounded-3xl border border-(--line) bg-white p-6 transition duration-300 hover:border-(--accent)/40 hover:shadow-xl hover:shadow-black/5 sm:p-8 ${className}`}
+      className={`flex flex-col overflow-hidden rounded-2xl border border-(--line) bg-white p-5 sm:p-6 ${className}`}
     >
-      <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent-soft) text-(--accent) transition group-hover:bg-(--ink) group-hover:text-white">
+      <span className="flex size-12 items-center justify-center rounded-xl bg-(--accent-soft) text-(--accent)">
         <Icon name={icon} className="size-6" />
       </span>
       <h3 className="mt-5 text-xl font-semibold text-(--ink)">{title}</h3>
@@ -501,7 +501,7 @@ export default function Home() {
         className="mx-auto grid max-w-7xl scroll-mt-20 items-center gap-12 px-4 py-24 sm:px-6 sm:py-32 lg:grid-cols-2 lg:px-8"
       >
         <div>
-          <span className="flex size-14 items-center justify-center rounded-2xl bg-(--accent-soft) text-(--accent)">
+          <span className="flex size-14 items-center justify-center rounded-xl bg-(--accent-soft) text-(--accent)">
             <Icon name="focus" className="size-7" />
           </span>
           <h2 className="mt-6 text-balance text-3xl font-semibold tracking-tight text-(--ink) sm:text-5xl">
@@ -516,7 +516,7 @@ export default function Home() {
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
-          <div className="rounded-3xl border border-(--line) bg-(--surface) p-6">
+          <div className="rounded-2xl border border-(--line) bg-(--surface) p-6">
             <h3 className="text-sm font-semibold uppercase tracking-widest text-(--subtle)">
               The old way
             </h3>
@@ -535,7 +535,7 @@ export default function Home() {
             </ul>
           </div>
 
-          <div className="rounded-3xl border border-(--accent)/30 bg-(--accent-soft) p-6">
+          <div className="rounded-2xl border border-(--accent)/30 bg-(--accent-soft) p-6">
             <h3 className="text-sm font-semibold uppercase tracking-widest text-(--accent)">
               With Recruitomaniac
             </h3>

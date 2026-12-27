@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, use, useEffect, useState } from "react";
-import { FormMessage, LoginExpiredMessage } from "../../../../_components/ui";
+import { BackLink, FormMessage, LoginExpiredMessage, panelClass } from "../../../../_components/ui";
 import { apiFetch } from "../../../../_lib/api";
 
 type Props = PageProps<"/dashboard/candidates/[id]/cv">;
@@ -41,16 +41,22 @@ function OpenCv({ params }: Props) {
   }, [id]);
 
   return error ? (
-    <FormMessage type="error">{error}</FormMessage>
+    <>
+      <FormMessage type="error">{error}</FormMessage>
+      <BackLink href={`/dashboard/candidates/${id}`}>Candidate details</BackLink>
+    </>
   ) : (
-    <p>Opening CV…</p>
+    <p role="status">Opening CV…</p>
   );
 }
 
 export default function CvPage(props: Props) {
   return (
-    <Suspense fallback={<p>Opening CV…</p>}>
-      <OpenCv {...props} />
-    </Suspense>
+    <section className={`${panelClass} mx-auto max-w-3xl space-y-4 text-sm`}>
+      <h1 className="text-2xl font-semibold tracking-tight">Candidate CV</h1>
+      <Suspense fallback={<p role="status">Opening CV…</p>}>
+        <OpenCv {...props} />
+      </Suspense>
+    </section>
   );
 }

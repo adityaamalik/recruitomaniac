@@ -18,7 +18,7 @@ from app.ai.job_description import (
 )
 from app.cv_uploads import UploadedCandidate, save_uploads
 from app.database import DbSession
-from app.models import AiCall, Candidate, Job
+from app.models import AiCall, Candidate, Job, Opening
 from app.routes.candidate_review import HiringStatus, ReviewRow, review_row
 from app.security import get_current_user
 
@@ -73,6 +73,10 @@ class JobSummary(BaseModel):
     status: JobStatus
     created_by: str  # the email of the person who saved it
     created_at: datetime
+
+
+class DashboardJob(JobSummary):
+    has_opening: bool
 
 
 class JobOut(JobSummary):
@@ -217,13 +221,27 @@ def create_job(body: JobCreate, user: LoggedInUser, db: DbSession) -> JobOut:
 
 # GET /recruiter/jobs lists the company's jobs, newest first.
 @router.get("/jobs")
-def list_jobs(user: LoggedInUser, db: DbSession) -> list[JobSummary]:
-    jobs = db.scalars(
-        select(Job)
-        .where(Job.company_id == user.company_id)  # only this company's jobs
+def list_jobs(user: LoggedInUser, db: DbSession) -> list[DashboardJob]:
+    # Readiness is an editorial state. A job is published while any opening is live.
+    has_opening = (
+        select(Opening.id).where(Opening.job_id == Job.id, Opening.is_open).exists()
+    )
+    rows = db.execute(
+        select(Job, has_opening)
+        .where(Job.company_id == user.company_id)
         .order_by(Job.created_at.desc())
-    ).all()
-    return [job_out(job) for job in jobs]
+    )
+    return [
+        DashboardJob(
+            id=job.id,
+            title=job.description["title"],
+            status=job.status,
+            created_by=job.created_by.email,
+            created_at=job.created_at,
+            has_opening=published,
+        )
+        for job, published in rows
+    ]
 
 
 # GET /recruiter/jobs/{job_id} returns one job.

@@ -1,6 +1,17 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 
+export const panelClass = "min-w-0 rounded-2xl border border-(--line) bg-white p-5 sm:p-6";
+export const emptyClass = "rounded-xl border border-dashed border-(--line) bg-(--surface) p-4 text-sm text-(--body)";
+
+export function BackLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-2 rounded text-sm font-medium text-(--body) hover:text-(--accent) hover:underline focus-visible:outline-(--accent)">
+      <Icon name="arrow" className="size-4 rotate-180" />{children}
+    </Link>
+  );
+}
+
 // `disabled:` styles apply while a button is disabled, e.g. while a form is sending.
 export const primaryButton =
   "inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-(--accent) font-semibold text-white transition hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--accent) disabled:pointer-events-none disabled:opacity-60";
@@ -91,12 +102,12 @@ export function PageIntro({
   text: string;
 }) {
   return (
-    <section className="relative isolate px-4 pb-16 pt-16 text-center sm:px-6 sm:pt-24">
+    <section className="relative isolate border-b border-(--line) bg-(--surface) px-4 py-12 text-center sm:px-6 sm:py-16">
       <div className="site-grid absolute inset-0 -z-10" />
       <p className="text-sm font-semibold uppercase tracking-[0.2em] text-(--accent)">
         {eyebrow}
       </p>
-      <h1 className="mx-auto mt-4 max-w-3xl text-balance text-4xl font-semibold leading-tight tracking-tight text-(--ink) sm:text-6xl">
+      <h1 className="mx-auto mt-3 max-w-3xl text-balance text-3xl font-semibold leading-tight tracking-tight text-(--ink) sm:text-5xl">
         {title}
       </h1>
       <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-(--body)">

@@ -1,18 +1,20 @@
 "use client";
 
-import type { SubmitEvent } from "react";
-import { fieldClass, primaryButton } from "../../_components/ui";
+import { useState, type SubmitEvent } from "react";
+import { fieldClass, panelClass, primaryButton } from "../../_components/ui";
 
 export function ContactForm() {
+  const [submitted, setSubmitted] = useState(false);
+
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    // TODO: send the message to the backend once it exists.
+    setSubmitted(true);
   }
 
   return (
     <form
       onSubmit={handleSubmit}
-      className="grid gap-5 rounded-3xl border border-(--line) bg-white p-6 sm:grid-cols-2 sm:p-8"
+      className={`${panelClass} grid gap-5 sm:grid-cols-2`}
     >
       <label className="text-sm font-medium text-(--ink)">
         Name
@@ -56,6 +58,9 @@ export function ContactForm() {
         />
       </label>
 
+      {submitted && <p role="status" className="rounded-xl bg-(--accent-soft) px-4 py-3 text-sm text-(--accent) sm:col-span-2">
+        This demo keeps your message in this form. Email delivery is planned.
+      </p>}
       <button type="submit" className={`${primaryButton} px-6 py-3 sm:col-span-2`}>
         Send message
       </button>
