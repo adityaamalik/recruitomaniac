@@ -1,0 +1,61 @@
+# Agent-based hiring workflow
+
+**Status** — Accepted target architecture. The first implementation is the opt-in CV analysis agent.
+
+By default, the Python backend runs a fixed sequence of model calls for CV profiling and matching. In the target design, specialist agents can choose among tools for a particular task. The workflow records progress, routes results between agents, and pauses for hiring decisions. The model strategy remains Qwen via Ollama locally and Gemini in the hosted app.
+
+## Who enters screening
+
+A **prospect** is someone the sourcing agent identifies for a published opening. Sourcing widens the pool of people invited to apply. The agent can email a prospect automatically with a link to the opening. Each invitation can go out without human approval.
+
+Prospects and applications have separate records and recruiter views. Sending an invitation, receiving a reply, or opening the link leaves the person in the prospect pool for that opening. **Submitting the application through the portal starts screening.** From that point, a sourced applicant goes through the same CV analysis, matching criteria, and hiring-manager review as someone who found the opening independently. Sourcing history is outreach information and has no weight in the match score.
+
+## Workflow
+
+```mermaid
+flowchart TD
+    brief["Recruiter provides hiring brief"] --> req["Requirements agent drafts mandate and JD"]
+    req --> opening["Recruiter approves and publishes opening"]
+    opening --> direct["Candidate finds opening"]
+    opening --> source["Sourcing agent identifies prospects"]
+    source --> invite["Sourcing agent emails invitation automatically"]
+    invite -->|"Prospect chooses to apply"| apply["Candidate submits portal application"]
+    direct --> apply
+    apply --> cv["CV analysis agent builds a profile with page references"]
+    cv --> match["Matching assistant assesses each requirement"]
+    cv --> links["Validation agent checks links supplied in the CV"]
+    match --> review["Recruiter reviews profile, evidence and match"]
+    links -.->|"Findings appear as available"| review
+    review --> shortlist{"Hiring manager decision"}
+    shortlist -->|"Hold or close"| record["Record decision"]
+    shortlist -->|"Shortlist"| schedule["Scheduling agent finds interview slots"]
+    schedule --> email["Communication agent requests availability"]
+    email --> book["Candidate selects a slot and booking is confirmed"]
+    book --> interview["Interview assistant transcribes with consent and summarizes"]
+    interview --> nextRound{"Hiring manager reviews round"}
+    nextRound -->|"Another round"| schedule
+    nextRound -->|"Hold or close"| record
+    nextRound -->|"Prepare offer"| offer["Communication agent drafts offer from approved terms"]
+    offer --> approval["Authorized person approves offer before sending"]
+```
+
+## Agent responsibilities and tools
+
+| Agent | Tools and responsibility |
+|---|---|
+| Requirements | Read the role brief, ask clarifying questions, and draft the job description and requirements for recruiter approval. |
+| Sourcing | Search approved sources, look up existing prospects, and send an invitation to the published opening. The sourcing agent owns the initial outreach. |
+| CV analysis | Read extracted PDF text by page, revisit ambiguous passages, and validate a structured profile with evidence references. |
+| Validation | Inspect professional links supplied on the CV and record what was observable. An unavailable link is recorded as unverified. Matching can proceed independently. |
+| Matching | Read the published requirements and job-relevant profile evidence. Return a finding and citations per requirement. Application code checks citations and computes the coverage score. |
+| Scheduling | Read availability, propose slots, recheck availability, and confirm a booking for the correct interview round. |
+| Communication | Send availability requests and confirmations, draft offers using approved terms, and send an offer after approval. |
+| Interview assistant | Transcribe with participant consent and produce a recruiter summary grounded in the conversation. |
+
+## Decision boundaries
+
+The workflow owns stage transitions and records agent actions, tool outcomes, and pending approvals so the recruiter can see what has completed and what is waiting. The hiring manager owns shortlisting, additional rounds, and the decision to prepare an offer. Automatic sourcing outreach grants permission to invite someone to apply. Offer approval remains a separate human decision.
+
+The CV analysis pilot uses LangGraph inside the existing profile worker. The agent can inspect a page, search the current document, and submit for extraction. It records the tool outcome and page numbers in the application’s AI history. Queries, excerpts and graph state stay out of that history.
+
+In this pilot, page references establish where a reported skill literally occurs. Python verifies them against the original pages. Work history and qualifications are extracted as structured fields. Evidence references for those fields are future work. Framework choices for other agents, external integrations and the remaining delivery sequence are open.

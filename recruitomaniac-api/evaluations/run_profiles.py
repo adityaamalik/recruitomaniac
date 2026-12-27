@@ -3,6 +3,7 @@
 import json
 import uuid
 from collections import Counter
+from time import perf_counter
 from unittest.mock import patch
 
 from app.ai.candidate_profile import MODEL, PROMPT, CandidateProfile, build_profile
@@ -29,6 +30,7 @@ def evaluate(
     demographic_leaks = 0
     completed = grounded_skills = 0
     attempts = []
+    document_latency_ms = {}
 
     def record(**metadata):
         attempts.append(metadata)
@@ -36,9 +38,10 @@ def evaluate(
 
     # Capture the harness's normal attempt metadata in memory for this offline benchmark.
     with patch("app.ai.client.save_call", record):
-        for gold in profiles:
+        for case, gold in enumerate(profiles, start=1):
             for layout in layouts:
                 pdf, lines = fixture(gold, layout)
+                started = perf_counter()
                 try:
                     pages = extract_cv_text(pdf)
                 except CvTextError as error:
@@ -63,6 +66,10 @@ def evaluate(
                     ).output
                 except AiError:
                     continue  # Failed profiles count as misses in accuracy and recall.
+                finally:
+                    document_latency_ms[f"{case}/{layout}"] = round(
+                        (perf_counter() - started) * 1000
+                    )
                 demographic_leaks += "married" in profile.model_dump_json().casefold()
                 result = profile.model_dump(mode="json")
                 completed += 1
@@ -104,6 +111,7 @@ def evaluate(
         "correct_skill_page_refs": grounded_skills if check_skill_pages else None,
         "expected_skill_refs": expected if check_skill_pages else None,
         "calls": len(attempts),
+        "document_latency_ms": document_latency_ms,
         **{
             key: sum(a.get(key) or 0 for a in attempts)
             for key in ("input_tokens", "output_tokens", "duration_ms")

@@ -34,3 +34,16 @@ Two fictional identities appeared in both layouts. The local model was Qwen 3.5,
 | Hosted agent smoke test | 1/1 | 9/9 | 100% / 100% | 2/2 | 2 | 785 / 220 | 1.4 s |
 
 The baseline missed one years-of-experience value. Both readers extracted every expected skill. The hosted check used Gemini 3.5 Flash Lite on the confirmed free-tier project. Keep the agent opt-in while testing representative CVs locally. This small, repeated fixture set establishes functional behavior and gives an initial comparison. Broader accuracy and latency claims need more documents and repeated runs.
+
+### Review rerun
+
+The evaluator also reports elapsed time per readable PDF, from text extraction through the final profile or failure. The following seconds are from a second local run, with the baseline evaluated first. Each cell represents one observation.
+
+| Fictional CV | Layout | Baseline | Agent |
+| --- | --- | ---: | ---: |
+| Alex Example | One page | 8.12 | 4.59 |
+| Alex Example | Two pages | 4.38 | 5.83 |
+| Sam Sample | One page | 4.29 | 3.03 |
+| Sam Sample | Two pages | 3.16 | 4.78 |
+
+Both readers matched all 36 field expectations on the rerun. The agent produced 8/8 correct skill page references. That metric tests deterministic lookup of skill mentions after extraction. Measuring the contribution of the inspection tools would require a comparison with inspection disabled under the same extraction prompt.

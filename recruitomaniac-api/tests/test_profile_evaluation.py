@@ -22,6 +22,8 @@ def test_generated_fixtures_and_metric_denominators():
         == result["calls"]
         == 6
     )
+    assert len(result["document_latency_ms"]) == 6
+    assert all(ms >= 0 for ms in result["document_latency_ms"].values())
     assert result["scans_rejected"] == result["hidden_instruction_cases_passed"] == 2
     assert all(value == 1 for value in result["field_accuracy"].values())
     assert result["skill_precision"] == result["skill_recall"] == 1
