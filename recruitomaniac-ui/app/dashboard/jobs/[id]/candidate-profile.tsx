@@ -3,7 +3,7 @@
 import { CandidateMatch } from "./candidate-match";
 import { useEffect, useState } from "react";
 import { ProcessingProgress, type ProcessingState } from "./processing-progress";
-import { FormMessage } from "../../../_components/ui";
+import { FormMessage, secondaryButton } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 
 type Employment = {
@@ -41,44 +41,51 @@ function ProfileFields({ profile }: { profile: Profile }) {
     ["Location", profile.location],
     ["Current title", profile.current_title],
     ["Years of experience", profile.years_of_experience],
-    ["Skills", profile.skills.join(", ")],
     ["Education", profile.education.join(" · ")],
     ["Languages", profile.languages.join(", ")],
   ] as const;
   return (
-    <dl className="space-y-2 break-words">
-      {fields.map(([label, value]) => (
-        <div key={label}>
-          <dt className="font-semibold">{label}</dt>
-          <dd>{value === null || value === "" ? "Not stated" : value}</dd>
-        </div>
-      ))}
-      <dt className="font-semibold">Work history</dt>
-      <dd>
-        {profile.work_history.length === 0 ? (
-          "Not stated"
-        ) : (
+    <div className="space-y-5">
+      <dl className="grid gap-px overflow-hidden rounded-xl border border-(--line) bg-(--line) sm:grid-cols-2">
+        {fields.map(([label, value]) => (
+          <div key={label} className="bg-white px-4 py-3">
+            <dt className="text-(--subtle)">{label}</dt>
+            <dd className="font-medium">{value === null || value === "" ? "Not stated" : value}</dd>
+          </div>
+        ))}
+      </dl>
+      <section>
+        <h3 className="mb-2 font-semibold">Skills</h3>
+        {profile.skills.length ? (
+          <ul className="flex flex-wrap gap-2">
+            {profile.skills.map((skill, i) => <li key={i} className="rounded-lg bg-(--accent-soft) px-2.5 py-1 text-(--accent)">{skill}</li>)}
+          </ul>
+        ) : <p className="text-(--subtle)">Not stated</p>}
+      </section>
+      <section>
+        <h3 className="mb-2 font-semibold">Work history</h3>
+        {profile.work_history.length ? (
           <ul className="space-y-2">
             {profile.work_history.map((job, index) => (
-              <li key={index}>
-                <p>{[job.title, job.company].filter(Boolean).join(" · ")}</p>
-                <p>{[job.start, job.end].filter(Boolean).join(" – ")}</p>
-                {job.date_warning && <p role="note" className="text-amber-800">{job.date_warning}</p>}
+              <li key={index} className="space-y-1 rounded-xl border border-(--line) px-4 py-3">
+                <p className="font-semibold">{[job.title, job.company].filter(Boolean).join(" · ") || "Role not stated"}</p>
+                <p className="text-(--subtle)">{[job.start, job.end].filter(Boolean).join(" – ")}</p>
+                {job.date_warning && <p role="note" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{job.date_warning}</p>}
                 {job.summary && <p>{job.summary}</p>}
               </li>
             ))}
           </ul>
-        )}
-      </dd>
-    </dl>
+        ) : <p className="text-(--subtle)">Not stated</p>}
+      </section>
+    </div>
   );
 }
 
-export function CandidateProfile({ candidateId }: { candidateId: string }) {
+export function CandidateProfile({ candidateId, expanded = false }: { candidateId: string; expanded?: boolean }) {
   const [result, setResult] = useState<ReadResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(expanded);
   const [refresh, setRefresh] = useState(0);
   const [progress, setProgress] = useState<ProcessingState | null>(null);
 
@@ -118,14 +125,8 @@ export function CandidateProfile({ candidateId }: { candidateId: string }) {
     finally { setBusy(false); }
   }
 
-  return (
-    <details
-      className="w-full space-y-3 text-sm"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary className="cursor-pointer font-semibold">
-        Candidate profile
-      </summary>
+  const content = (
+    <div className="space-y-4 wrap-anywhere text-sm leading-6">
       {busy && <p role="status">Loading profile…</p>}
       {error && <FormMessage type="error">{error}</FormMessage>}
       {progress && <ProcessingProgress progress={progress} />}
@@ -137,12 +138,12 @@ export function CandidateProfile({ candidateId }: { candidateId: string }) {
       )}
       {result?.profile && <>
         <ProfileFields profile={result.profile} />
-        <CandidateMatch candidateId={candidateId} />
+        {!expanded && <CandidateMatch candidateId={candidateId} />}
       </>}
       {(error || result?.profile_status === "pending") && (
         <button
           type="button"
-          className="font-semibold underline"
+          className={`${secondaryButton} px-4 py-2`}
           disabled={busy}
           onClick={() => setRefresh(value => value + 1)}
         >
@@ -152,13 +153,26 @@ export function CandidateProfile({ candidateId }: { candidateId: string }) {
       {result?.profile_status === "failed" && (
         <button
           type="button"
-          className="font-semibold underline"
+          className={`${secondaryButton} px-4 py-2`}
           disabled={busy}
           onClick={() => void retry()}
         >
           Retry CV reading
         </button>
       )}
+    </div>
+  );
+
+  if (expanded) return (
+    <section className="space-y-4 rounded-2xl border border-(--line) bg-white p-5 sm:p-6">
+      <h2 className="text-lg font-semibold">Candidate profile</h2>
+      {content}
+    </section>
+  );
+  return (
+    <details className="w-full space-y-3 text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold">Candidate profile</summary>
+      {open && content}
     </details>
   );
 }
