@@ -83,8 +83,7 @@ export function OpeningManager({
   }
 
   return (
-    <section className="mt-6 space-y-4 rounded-3xl border border-(--line) bg-white p-6">
-      <h2 className="text-xl font-semibold">Job openings</h2>
+    <div className="space-y-4">
       {ready ? (
         <details>
           <summary className="cursor-pointer font-semibold">
@@ -144,6 +143,6 @@ export function OpeningManager({
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }

@@ -8,10 +8,12 @@ import { apiFetch } from "../_lib/api";
 import { formatDate, type JobSummary } from "../_lib/job-description";
 import { StatusBadge } from "./jobs/status-badge";
 
+type DashboardJob = JobSummary & { has_opening: boolean };
+
 /** The company's saved jobs, newest first. Each row opens the job's page. */
 export function JobList() {
   // null while loading.
-  const [jobs, setJobs] = useState<JobSummary[] | null>(null);
+  const [jobs, setJobs] = useState<DashboardJob[] | null>(null);
   const [error, setError] = useState("");
 
   // Load the jobs once, when the list appears.
@@ -49,8 +51,27 @@ export function JobList() {
     );
   }
 
+  const published = jobs.filter(job => job.has_opening);
+  const saved = jobs.filter(job => !job.has_opening);
   return (
-    // divide-y draws a line between the rows.
+    <div className="space-y-5">
+      {published.length ? <JobRows jobs={published} /> : (
+        <p className="rounded-xl bg-(--surface) p-4 text-sm text-(--body)">No published jobs yet.</p>
+      )}
+      {saved.length > 0 && (
+        <details open={published.length === 0}>
+          <summary className="cursor-pointer rounded font-semibold">
+            Other saved descriptions ({saved.length})
+          </summary>
+          <div className="mt-3"><JobRows jobs={saved} /></div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function JobRows({ jobs }: { jobs: DashboardJob[] }) {
+  return (
     <ul className="divide-y divide-(--line) rounded-xl border border-(--line)">
       {jobs.map((job) => (
         <li key={job.id}>
@@ -65,7 +86,9 @@ export function JobList() {
                 Saved by {job.created_by} on {formatDate(job.created_at)}
               </p>
             </div>
-            <StatusBadge status={job.status} />
+            {job.has_opening ? (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">Published</span>
+            ) : <StatusBadge status={job.status} />}
             <Icon name="arrow" className="size-4 shrink-0 text-(--subtle)" />
           </Link>
         </li>

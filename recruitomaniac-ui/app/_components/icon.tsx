@@ -1,4 +1,7 @@
 const iconPaths = {
+  chevron: "m6 9 6 6 6-6",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
+  minus: "M5 12h14",
   arrow: "M5 12h14M13 6l6 6-6 6",
   briefcase:
     "M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1ZM8 8V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 13h18",

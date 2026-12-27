@@ -78,8 +78,7 @@ export function RecruiterUploads({ jobId }: { jobId: string }) {
   }
 
   return (
-    <section className="mt-6 space-y-4 rounded-2xl border border-(--line) bg-white p-6">
-      <h2 className="text-xl font-semibold">Recruiter CV uploads</h2>
+    <div className="space-y-4">
       <label
         className="block rounded-xl border border-dashed border-(--line) p-4 focus-within:border-(--accent)"
         onDragOver={(event) => event.preventDefault()}
@@ -142,6 +141,6 @@ export function RecruiterUploads({ jobId }: { jobId: string }) {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }
