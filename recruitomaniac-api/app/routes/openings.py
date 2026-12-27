@@ -78,13 +78,14 @@ def for_description(
 
 
 def company_opening(
-    db: DbSession, opening_id: uuid.UUID, company_id: uuid.UUID
+    db: DbSession, opening_id: uuid.UUID, company_id: uuid.UUID, *, lock: bool = False
 ) -> Opening:
-    row = db.scalar(
+    query = (
         select(Opening)
         .join(Job)
         .where(Opening.id == opening_id, Job.company_id == company_id)
     )
+    row = db.scalar(query.with_for_update(of=Opening) if lock else query)
     if row is None:
         raise HTTPException(404, "Opening not found.")
     return row

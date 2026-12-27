@@ -130,3 +130,79 @@ def test_unattributed_contact_keeps_the_work_without_an_email():
     assert (
         collect_findings([finding], [page], ["Data visualisation"])[0]["email"] is None
     )
+
+
+def test_dashboard_search_is_private_and_failed_refresh_keeps_citations(
+    empty_tables, fake_ai, monkeypatch
+):
+    from app.routes import sourcing
+    from app.sourcing_web import SearchUnavailable
+    from tests.helpers import client
+
+    owner, other = log_in("owner@studio.example"), log_in("other@elsewhere.example")
+    opening = publish(owner, ready_job(owner)).json()["id"]
+    path = f"/recruiter/openings/{opening}/sourcing"
+
+    def read(who):
+        response = client.get("/recruiter/sourcing", headers=who)
+        assert response.headers["cache-control"] == "private, no-store"
+        return response.json()["openings"]
+
+    assert read(owner)[0]["status"] == "not_started"
+    assert client.post(path, headers=other).status_code == 404
+    assert client.get("/recruiter/sourcing").status_code == 401
+    assert read(other) == []
+    prospect = {
+        "name": "Robin Example",
+        "email": None,
+        "contact_source": None,
+        "work": [],
+    }
+    monkeypatch.setattr(sourcing, "find_prospects", lambda *args: [prospect])
+    assert client.post(path, headers=owner).status_code == 202
+    saved = read(owner)[0]
+    assert saved["status"] == "done" and saved["prospects"] == [prospect]
+
+    def quota(*args):
+        raise SearchUnavailable("The web search quota is exhausted. Try again later.")
+
+    monkeypatch.setattr(sourcing, "find_prospects", quota)
+    assert client.post(path, headers=owner).status_code == 202
+    retry = read(owner)[0]
+    assert (
+        retry["status"] == "failed" and retry["completed_at"] == saved["completed_at"]
+    )
+    assert retry["prospects"] == [prospect] and "quota" in retry["error"]
+    assert (
+        client.post(f"/recruiter/openings/{opening}/close", headers=owner).status_code
+        == 204
+    )
+    assert client.post(path, headers=owner).status_code == 409
+    with Session(engine) as db:
+        assert db.scalar(select(Candidate)) is None
+
+
+def test_repeated_click_and_expired_run(empty_tables, fake_ai, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.routes import sourcing
+    from tests.helpers import client
+
+    owner = log_in("owner@studio.example")
+    opening_id = uuid.UUID(publish(owner, ready_job(owner)).json()["id"])
+    path = f"/recruiter/openings/{opening_id}/sourcing"
+    calls = []
+    monkeypatch.setattr(sourcing, "run_search", lambda *args: calls.append(args))
+    for _ in range(2):
+        assert client.post(path, headers=owner).status_code == 202
+    assert len(calls) == 1
+    with Session(engine) as db, db.begin():
+        db.get(SourcingReport, opening_id).expires_at = datetime.now(UTC) - timedelta(
+            seconds=1
+        )
+    assert (
+        client.get("/recruiter/sourcing", headers=owner).json()["openings"][0]["status"]
+        == "failed"
+    )
+    assert client.post(path, headers=owner).status_code == 202
+    assert len(calls) == 2 and calls[0][1] != calls[1][1]
