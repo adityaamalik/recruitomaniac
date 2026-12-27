@@ -188,6 +188,29 @@ class Candidate(Base):
     )
 
 
+class CvLinkCheck(Base):
+    __tablename__ = "cv_link_checks"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'done', 'failed')", name="ck_cv_link_checks_status"
+        ),
+        Index(
+            "ix_cv_link_checks_pending",
+            "claim_until",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(server_default="pending")
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    links: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AiCall(Base):
     """One attempt to get an answer from an AI model, and what it cost.
 

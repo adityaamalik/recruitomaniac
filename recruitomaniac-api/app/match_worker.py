@@ -3,13 +3,14 @@
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.ai.budget import account_for
 from app.ai.client import AiBudgetExceeded, AiClients, AiError
 from app.ai.matching import compare, match_key, matching_input
 from app.database import engine
-from app.models import Candidate, Job, Opening
+from app.models import Candidate, CvLinkCheck, Job, Opening
 from app.processing import MATCH_LEASE
 
 
@@ -66,11 +67,18 @@ def process_one(clients: AiClients) -> bool:
         # Keep the last complete report while a recruiter retries a failed refresh.
         values = {"match_status": "failed"}
     with Session(engine) as db, db.begin():
-        db.execute(
+        saved = db.scalar(
             update(Candidate)
             .where(Candidate.id == candidate_id, Candidate.match_claim_until == until)
+            .returning(Candidate.id)
             .values(
                 match_claim_until=retry_at, **({"budget_paused_at_step": None} | values)
             )
         )
+        # Queue validation only when this claim actually published a match.
+        # Another match for the same immutable CV can reuse its link report.
+        if saved and values.get("match_status") == "done":
+            db.execute(
+                insert(CvLinkCheck).values(candidate_id=saved).on_conflict_do_nothing()
+            )
     return True

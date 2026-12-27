@@ -8,6 +8,7 @@ import { BackLink, FormMessage, primaryButton, secondaryButton } from "../../../
 import { apiFetch } from "../../../_lib/api";
 import type { CandidateRow } from "../../jobs/[id]/candidate-list";
 import { AiTrace } from "./ai-trace";
+import { LinkValidation } from "./link-validation";
 import { CandidateProfile } from "../../jobs/[id]/candidate-profile";
 
 type Props = { params: Promise<{ id: string }> };
@@ -99,6 +100,7 @@ function Review({ params }: Props) {
           </div>
         </header>
         <CandidateProfile candidateId={id} expanded />
+        <LinkValidation candidateId={id} />
         <AiTrace candidateId={id} />
         <section className="space-y-3 rounded-2xl border border-(--line) bg-white p-5 sm:p-6">
           <h2 className="text-lg font-semibold">Application removal</h2>

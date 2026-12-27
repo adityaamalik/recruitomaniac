@@ -144,3 +144,84 @@ def test_open_received_cv_after_closing_job(store, monkeypatch):
     assert response.json() == {"url": "https://storage.example/temporary-link"}
     assert "no-store" in response.headers["cache-control"]
     assert signed_paths == list(store.objects)
+
+
+def test_cv_first_preview_then_submit_reviewed_details(store):
+    from evaluations.pdf_fixture import make_pdf
+
+    owner = log_in("owner@sample.example")
+    opening = publish(owner, ready_job(owner), ["portfolio", "notice_period"]).json()[
+        "id"
+    ]
+    document = make_pdf(b"""BT /F1 10 Tf 10 150 Td (Rowan Field) Tj
+    0 -12 Td (Data Analyst | Glasgow, United Kingdom) Tj
+    0 -12 Td (rowan.field@example.org) Tj
+    0 -12 Td (Experience) Tj 0 -12 Td (2023 - present) Tj
+    0 -12 Td (Portfolio: https://example.com/) Tj
+    0 -12 Td (Notice period: 4 weeks) Tj
+    0 -12 Td (Expected salary: GBP 45000 annually) Tj ET""")
+    url = f"/openings/{opening}/application-preview"
+    files = {"cv": ("rowan.pdf", document, "application/pdf")}
+    preview = client.post(url, files=files)
+    assert preview.status_code == 200 and preview.headers["cache-control"] == "no-store"
+    suggestions = preview.json()
+    assert suggestions == {
+        "name": "Rowan Field",
+        "email": "rowan.field@example.org",
+        "city": "Glasgow",
+        "country": "United Kingdom",
+        "portfolio": "https://example.com/",
+        "notice_period": "4 weeks",
+    }
+    assert store.objects == {}
+    with Session(engine) as db:
+        assert (
+            db.scalar(select(Applicant)) is None
+            and db.scalar(select(Candidate)) is None
+        )
+    assert (
+        submit(opening, answers={"portfolio": "https://example.com/"}).status_code
+        == 422
+    )
+    for answers in (
+        {"notice_period": "2 weeks"},
+        {"notice_period": "2 weeks", "portfolio": " "},
+    ):
+        assert (
+            submit(
+                opening, document=document, name="Rowan Field", answers=answers
+            ).status_code
+            == 204
+        )
+    received = client.get(
+        f"/recruiter/openings/{opening}/applications", headers=owner
+    ).json()
+    assert all(row["answers"] == {"notice_period": "2 weeks"} for row in received)
+    assert client.post(url, files={"cv": ("bad.pdf", b"invalid")}).status_code == 422
+    assert (
+        client.post(
+            url, files={"cv": ("large.pdf", b"x" * (5 * 1024 * 1024 + 1))}
+        ).status_code
+        == 413
+    )
+    client.post(f"/recruiter/openings/{opening}/close", headers=owner)
+    assert client.post(url, files=files).status_code == 404
+
+
+def test_preview_limits_chunked_requests_and_preserves_manual_submission(
+    store, monkeypatch
+):
+    from app import preview_limits
+
+    owner = log_in("owner@sample.example")
+    opening = publish(owner, ready_job(owner), ["portfolio"]).json()["id"]
+    url = f"/openings/{opening}/application-preview"
+    response = client.post(
+        url,
+        content=iter([b"--cv\r\n", b"a" * preview_limits.MAX_BODY]),
+        headers={"Content-Type": "multipart/form-data; boundary=cv"},
+    )
+    assert response.status_code == 413
+    monkeypatch.setattr(preview_limits, "PREVIEWS_PER_MINUTE", 1)
+    assert client.post(url, files={"cv": ("test.pdf", b"")}).status_code == 429
+    assert submit(opening, answers={}).status_code == 204

@@ -4,7 +4,7 @@ export const questionLabels = {
   expected_salary: "Expected salary (amount, currency and pay period)",
   willing_to_relocate: "Willing to relocate?",
   notice_period: "Notice period",
-  portfolio: "Portfolio URL",
+  portfolio: "Portfolio URL (optional)",
 } as const;
 
 export type Question = keyof typeof questionLabels;

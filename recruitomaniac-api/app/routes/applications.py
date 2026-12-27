@@ -9,14 +9,17 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.accounts import LoggedInUser
+from app.application_autofill import application_suggestions
 from app.cv_storage import open_cv_storage, read_stored_pages
 from app.cv_text import CvTextError
 from app.cv_uploads import store_candidates, validate_pdf
 from app.database import DbSession
 from app.models import Applicant, Candidate, Job, Opening
+from app.preview_limits import MAX_BODY, PreviewRoute
 from app.routes.openings import Question, company_opening
 
 router = APIRouter(tags=["applications"])
+preview_router = APIRouter(route_class=PreviewRoute)
 ShortText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]
@@ -37,15 +40,49 @@ class Application(BaseModel):
     ]
     city: ShortText
     country: ShortText
-    answers: dict[Question, ShortText]
+    answers: dict[
+        Question,
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)],
+    ]
 
     def validate_questions(self, questions: list[str]):
-        if set(self.answers) != set(questions):
+        required = set(questions) - {"portfolio"}
+        if self.answers.keys() - set(questions) or any(
+            not self.answers.get(key) for key in required
+        ):
             raise HTTPException(422, "Answer each question selected for this opening.")
+        if not self.answers.get("portfolio"):
+            self.answers.pop("portfolio", None)
         if "willing_to_relocate" in questions and self.answers[
             "willing_to_relocate"
         ] not in ("Yes", "No"):
             raise HTTPException(422, "Select Yes or No for relocation.")
+
+
+@preview_router.post(
+    "/openings/{opening_id}/application-preview",
+    max_body_size=MAX_BODY,
+    form_limits={"max_files": 1, "max_fields": 0},
+)
+def preview_application(
+    opening_id: uuid.UUID, cv: UploadFile, db: DbSession, response: Response
+) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    questions = db.scalar(
+        select(Opening.questions).where(Opening.id == opening_id, Opening.is_open)
+    )
+    if questions is None:
+        raise HTTPException(404, "This opening is unavailable.")
+    validate_pdf(cv)
+    try:
+        return application_suggestions(cv.file.read(), questions)
+    except CvTextError:
+        raise HTTPException(
+            422, "Could not autofill from this PDF. Enter your details manually."
+        ) from None
+
+
+router.include_router(preview_router)
 
 
 @router.post("/openings/{opening_id}/applications", status_code=204)
