@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BackLink, FormMessage, panelClass, primaryButton } from "../../../_components/ui";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { API_URL } from "../../../_lib/api";
@@ -21,9 +21,9 @@ async function Job({ params }: PageProps<"/jobs/[id]">) {
   if (response?.status === 404 || response?.status === 422) notFound();
   if (!response?.ok)
     return (
-      <p role="alert">
+      <FormMessage type="error">
         Could not load this opening. Please refresh to try again.
-      </p>
+      </FormMessage>
     );
   const opening: OpeningDetails = await response.json();
   const jd = opening.description;
@@ -33,32 +33,30 @@ async function Job({ params }: PageProps<"/jobs/[id]">) {
   ) => (jd.estimated_fields.includes(field) ? `${value} (estimated)` : value);
   return (
     <>
-      <header className="space-y-3">
+      <header className={`${panelClass} space-y-3`}>
         <p className="font-semibold text-(--accent)">{opening.company}</p>
-        <h1 className="text-4xl font-semibold tracking-tight">{jd.title}</h1>
-        <p>
+        <h1 className="text-3xl font-semibold tracking-tight">{jd.title}</h1>
+        <ul className="flex flex-wrap gap-2 text-sm text-(--body)">
           {[
             detail("location", jd.location),
             detail("work_mode", capitalize(jd.work_mode)),
             detail("employment_type", capitalize(jd.employment_type)),
-          ].join(" · ")}
-        </p>
-        <p>{detail("salary", formatSalary(jd.salary))}</p>
+          ].map((value, i) => <li key={i} className="rounded-lg bg-(--surface) px-3 py-1">{value}</li>)}
+        </ul>
+        <p className="font-medium">{detail("salary", formatSalary(jd.salary))}</p>
+        <p className="text-(--body)">{jd.summary}</p>
+        <a href="#application" className={`${primaryButton} px-4 py-2 text-sm`}>Apply for this job</a>
       </header>
-      <p className="text-lg text-(--body)">{jd.summary}</p>
-      {listSections.map(
-        ({ key, heading }) =>
-          jd[key].length > 0 && (
-            <section key={key}>
-              <h2 className="mb-2 text-xl font-semibold">{heading}</h2>
-              <ul className="list-disc space-y-1 pl-5">
-                {jd[key].map((text, i) => (
-                  <li key={i}>{text}</li>
-                ))}
-              </ul>
-            </section>
-          ),
-      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {listSections.map(({ key, heading }) => jd[key].length > 0 && (
+          <section key={key} className={panelClass}>
+            <h2 className="mb-2 text-lg font-semibold">{heading}</h2>
+            <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-(--body) marker:text-(--accent)">
+              {jd[key].map((text, i) => <li key={i}>{text}</li>)}
+            </ul>
+          </section>
+        ))}
+      </div>
       <ApplicationForm opening={opening} />
     </>
   );
@@ -66,10 +64,8 @@ async function Job({ params }: PageProps<"/jobs/[id]">) {
 
 export default function OpeningPage(props: PageProps<"/jobs/[id]">) {
   return (
-    <div className="mx-auto max-w-3xl space-y-7 px-5 py-12">
-      <Link href="/jobs" className="font-semibold underline">
-        ← All jobs
-      </Link>
+    <div className="mx-auto max-w-3xl space-y-4 wrap-anywhere px-4 py-10 sm:px-6">
+      <BackLink href="/jobs">All jobs</BackLink>
       <Suspense fallback={<p>Loading opening…</p>}>
         <Job {...props} />
       </Suspense>
