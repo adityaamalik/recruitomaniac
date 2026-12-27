@@ -44,3 +44,21 @@ def test_publish_is_explicit_and_company_scoped(empty_tables):
     assert client.post(f"/recruiter{url}/close", headers=owner).status_code == 204
     assert client.get(url).status_code == 404
     assert client.get("/openings").json() == [second]
+
+
+def test_dashboard_publication_follows_openings(empty_tables):
+    owner = log_in("owner@acme.de")
+    job = ready_job(owner)
+
+    def dashboard():
+        return client.get("/recruiter/jobs", headers=owner).json()
+
+    assert not dashboard()[0]["has_opening"]
+    first = publish(owner, job).json()["id"]
+    second = publish(owner, job).json()["id"]
+    assert len(dashboard()) == 1
+    assert dashboard()[0]["has_opening"]
+    client.post(f"/recruiter/openings/{first}/close", headers=owner)
+    assert dashboard()[0]["has_opening"]
+    client.post(f"/recruiter/openings/{second}/close", headers=owner)
+    assert not dashboard()[0]["has_opening"]

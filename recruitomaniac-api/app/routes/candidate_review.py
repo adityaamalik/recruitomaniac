@@ -28,6 +28,8 @@ class ReviewRow(BaseModel):
     status: HiringStatus
     profile_status: str
     match_status: str
+    supported_count: int | None
+    requirement_count: int | None
     score: int | None
     delete_after: datetime | None
     rejected_at: datetime | None
@@ -45,7 +47,13 @@ def review_row(db: DbSession, candidate: Candidate) -> ReviewRow:
         if report["status"] == "done" and not report["stale"]
         else None
     )
+    # Older reports can have a score without per-requirement findings.
+    findings = report["result"].get("findings") if score is not None else None
     return ReviewRow(
+        supported_count=sum(item["supported"] for item in findings)
+        if findings is not None
+        else None,
+        requirement_count=len(findings) if findings is not None else None,
         id=candidate.id,
         job_id=candidate.job_id,
         name=name or candidate.original_filename,
