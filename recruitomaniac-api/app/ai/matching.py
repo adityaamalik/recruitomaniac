@@ -111,24 +111,46 @@ def compare(
 ):
     # The repeated job prefix precedes candidate evidence for Gemini's implicit
     # context cache. Short descriptions may fall below the provider's threshold.
-    answer = ask_ai(
-        clients,
-        model or processing_model(),
-        feature="candidate_match",
-        prompt=prompt,
-        text=json.dumps(payload),
-        response_model=Assessment,
-        max_output_tokens=2048,
-        company_id=company_id,
-    )
+    model = model or processing_model()
+
+    def assess(inputs, step):
+        answer = ask_ai(
+            clients,
+            model,
+            feature="candidate_match",
+            prompt=prompt,
+            text=json.dumps(inputs),
+            response_model=Assessment,
+            max_output_tokens=2048,
+            company_id=company_id,
+            step=step,
+        )
+        try:
+            result = validated_report(answer.output, payload)
+        except AiUnusableAnswer:
+            note_validation(answer.call_id, False)
+            raise
+        note_validation(answer.call_id, True)
+        return result, answer.call_id
+
+    try:
+        return assess(payload, "candidate_match")
+    except AiUnusableAnswer as error:
+        if not model.is_local:
+            raise
+        # Regenerate from the original de-identified evidence and a service-owned
+        # correction. Never use a rejected model citation as evidence.
+        return assess(payload | {"correction": str(error)}, "repair match")
+
+
+def validated_report(assessment: Assessment, payload: dict) -> dict:
     requirements = payload["requirements"]
     findings = sorted(
-        answer.output.findings, key=lambda finding: finding.requirement_index
+        assessment.findings, key=lambda finding: finding.requirement_index
     )
     if [f.requirement_index for f in findings] != list(range(len(requirements))):
-        note_validation(answer.call_id, False)
         raise AiUnusableAnswer(
-            "The match did not cover every requirement exactly once."
+            f"Return exactly one finding per requirement, using these indices: {list(range(len(requirements)))}."
         )
     points = []
     for index, finding in enumerate(findings):
@@ -136,9 +158,9 @@ def compare(
         if (finding.supported and not finding.evidence) or not set(
             finding.evidence
         ).issubset(allowed):
-            note_validation(answer.call_id, False)
             raise AiUnusableAnswer(
-                "The match cited evidence outside the candidate profile."
+                f"For requirement_index {index}, cite only exact strings from evidence[{index}]. "
+                "When evidence is insufficient, set supported to false. Use [] if nothing can be cited."
             )
         points.append(
             {
@@ -153,10 +175,9 @@ def compare(
                 ),
             }
         )
-    note_validation(answer.call_id, True)
     met = sum(point["supported"] for point in points)
     return {
         "score": round(100 * met / len(points)) if points else 0,
         "summary": f"The profile supports {met} of {len(points)} listed requirements.",
         "findings": points,
-    }, answer.call_id
+    }

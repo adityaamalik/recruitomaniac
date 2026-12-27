@@ -109,3 +109,55 @@ def test_summary_mention_does_not_establish_a_skill():
         ]
     }
     assert matching_input({"requirements": ["Python"]}, profile)["evidence"] == [[]]
+
+
+@pytest.mark.parametrize(
+    "first,feedback",
+    [
+        ({"findings": []}, "indices"),
+        (
+            {
+                "findings": [
+                    {
+                        "requirement_index": 0,
+                        "supported": True,
+                        "evidence": ["invented"],
+                    }
+                ]
+            },
+            "evidence[0]",
+        ),
+        ("incomplete json", "unusable answer"),
+    ],
+)
+def test_local_match_repairs_once_from_original_evidence(
+    first, feedback, fake_ai, fake_ollama, monkeypatch
+):
+    from tests.helpers import local_ollama, ollama_reply
+
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    payload = matching_input({"requirements": ["SQL"]}, PROFILE)
+    good = {
+        "findings": [{"requirement_index": 0, "supported": True, "evidence": ["sql"]}]
+    }
+    requests = fake_ollama(local_ollama(ollama_reply(first), ollama_reply(good)))
+    result, _ = compare(fake_ai, payload, uuid.uuid4())
+    assert result["score"] == 100
+    bodies = [json.loads(r.content) for r in requests if r.method == "POST"]
+    assert len(bodies) == 2
+    corrected = json.loads(bodies[1]["messages"][1]["content"])
+    assert feedback in corrected.pop("correction")
+    assert corrected == payload
+
+
+def test_local_match_rejects_second_invalid_result(fake_ai, fake_ollama, monkeypatch):
+    from tests.helpers import local_ollama, ollama_reply
+
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    bad = ollama_reply({"findings": []})
+    requests = fake_ollama(local_ollama(bad, bad))
+    with pytest.raises(client.AiUnusableAnswer, match="indices"):
+        compare(
+            fake_ai, matching_input({"requirements": ["SQL"]}, PROFILE), uuid.uuid4()
+        )
+    assert sum(r.method == "POST" for r in requests) == 2
