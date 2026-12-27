@@ -1,12 +1,12 @@
 # Agent-based hiring workflow
 
-**Status** — Accepted target architecture. The opt-in CV analysis agent and post-match link validation are implemented.
+**Status** — Accepted target architecture. The opt-in CV analysis agent, post-match link validation and recruiter-initiated prospect discovery are implemented.
 
 By default, the Python backend runs a fixed sequence of model calls for CV profiling and matching. In the target design, specialist agents can choose among tools for a particular task. The workflow records progress, routes results between agents, and pauses for hiring decisions. The model strategy remains Qwen via Ollama locally and Gemini in the hosted app.
 
 ## Who enters screening
 
-A **prospect** is someone the sourcing agent identifies for a published opening. Sourcing widens the pool of people invited to apply. The agent can email a prospect automatically with a link to the opening. Each invitation can go out without human approval.
+A **prospect** is someone the sourcing agent identifies for a published opening. Sourcing widens the pool of people invited to apply. The first release shows discoveries on the recruiter dashboard. Automatic email invitations to the opening are a later stage.
 
 Prospects and applications have separate records and recruiter views. Sending an invitation, receiving a reply, or opening the link leaves the person in the prospect pool for that opening. **Submitting the application through the portal starts screening.** From that point, a sourced applicant goes through the same CV analysis, matching criteria, and hiring-manager review as someone who found the opening independently. Sourcing history is outreach information and has no weight in the match score.
 
@@ -18,7 +18,8 @@ flowchart TD
     req --> opening["Recruiter approves and publishes opening"]
     opening --> direct["Candidate finds opening"]
     opening --> source["Sourcing agent identifies prospects"]
-    source --> invite["Sourcing agent emails invitation automatically"]
+    source --> prospects["Recruiter dashboard shows cited public work"]
+    prospects -.-> invite["Planned automatic email invitation"]
     invite -->|"Prospect chooses to apply"| apply["Candidate submits portal application"]
     direct --> apply
     apply --> cv["CV analysis agent builds a profile with page references"]
@@ -44,7 +45,7 @@ flowchart TD
 | Agent | Tools and responsibility |
 |---|---|
 | Requirements | Read the role brief, ask clarifying questions, and draft the job description and requirements for recruiter approval. |
-| Sourcing | Search approved sources, look up existing prospects, and send an invitation to the published opening. The sourcing agent owns the initial outreach. |
+| Sourcing | Search the web, choose public pages to read, and record cited work against a published opening. Initial email outreach is planned. |
 | CV analysis | Read extracted PDF text by page, revisit ambiguous passages, and validate a structured profile with evidence references. |
 | Validation | After a successful job match, collect web links from the original PDF and check their availability. Record source pages and HTTP or DNS outcomes. The recruiter sees a separate report and owns the hiring decision. |
 | Matching | Read the published requirements and job-relevant profile evidence. Return a finding and citations per requirement. Application code checks citations and computes the coverage score. |
@@ -61,3 +62,12 @@ The validation stage uses a deterministic LangGraph workflow for extraction and 
 The CV analysis pilot uses LangGraph inside the existing profile worker. The agent can inspect a page, search the current document, and submit for extraction. It records the tool outcome and page numbers in the application’s AI history. Queries, excerpts and graph state stay out of that history.
 
 In this pilot, page references establish where a reported skill literally occurs. Python verifies them against the original pages. Work history and qualifications are extracted as structured fields. Evidence references for those fields are future work. Framework choices for other agents, external integrations and the remaining delivery sequence are open.
+
+
+## Sourcing pilot
+
+A recruiter selects an opening in **Dashboard → Potential candidates** and starts a search. The published title and requirements drive a Tavily search. LangGraph passes the result summaries to Qwen locally or Gemini on a hosted deployment. The model selects up to three pages for Tavily Extract. A second model call proposes named prospects, excerpts and requirement references. The backend checks names and citations against the retrieved text and resolves cited contact markers to published emails. Each source link lets the recruiter assess attribution and relevance. An empty result means the checked pages yielded insufficient evidence.
+
+Each opening keeps one company-private report. A successful refresh replaces the previous results. Failures retain the last complete report, and interrupted searches can be restarted when the claim expires. Prospects enter screening only by submitting the normal application. Searching sends no invitations.
+
+Tavily supports rate-limited keyless searches locally. A server-side `TAVILY_API_KEY` selects an account quota. For hosted setups, `HOSTED_SOURCING_ENABLED` controls access to the feature.
