@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import match_worker, retention
+from app import match_worker, retention, validation_worker
 from app.ai.budget import account_for
 from app.ai.candidate_profile import build_profile
 from app.ai.client import AiBudgetExceeded, AiClients, AiError, get_ai_clients
@@ -121,7 +121,8 @@ def run(stop: Event, clients: AiClients):
                 )
             read_cv = process_one(clients)
             matched = match_worker.process_one(clients)
-            if not read_cv and not matched:
+            checked_links = validation_worker.process_one()
+            if not read_cv and not matched and not checked_links:
                 stop.wait(1)
         except (
             SQLAlchemyError,

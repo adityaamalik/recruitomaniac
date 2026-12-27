@@ -12,7 +12,7 @@ from app.ai.candidate_profile import CandidateProfile
 from app.ai.cv_agent import CitedProfile
 from app.database import DbSession
 from app.match_worker import match_inputs
-from app.models import Candidate
+from app.models import Candidate, CvLinkCheck
 from app.processing import processing_status
 
 router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
@@ -106,3 +106,35 @@ def read_processing(
 ):
     response.headers["Cache-Control"] = "private, no-store"
     return processing_status(db, company_candidate(candidate_id, user, db))
+
+
+@router.get("/{candidate_id}/link-validation")
+def link_validation(
+    candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    candidate = company_candidate(candidate_id, user, db)
+    run = db.get(CvLinkCheck, candidate_id)
+    if run is None:
+        status = "not_run" if candidate.match_status == "done" else "waiting_for_match"
+        if candidate.profile_status == "failed" or candidate.match_status == "failed":
+            status = "blocked"
+        return {"status": status, "links": [], "checked_at": None}
+    return {
+        "status": run.status,
+        "links": run.links or [],
+        "checked_at": run.checked_at,
+    }
+
+
+@router.post("/{candidate_id}/link-validation/retry", status_code=204)
+def queue_link_validation(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession):
+    candidate = company_candidate(candidate_id, user, db, lock=True)
+    if candidate.match_status != "done":
+        raise HTTPException(409, "Complete the job match before checking links.")
+    run = db.get(CvLinkCheck, candidate_id, with_for_update=True)
+    if run is None:
+        db.add(CvLinkCheck(candidate_id=candidate_id))
+    elif run.status != "pending":
+        run.status, run.links, run.checked_at = "pending", None, None
+    db.commit()
