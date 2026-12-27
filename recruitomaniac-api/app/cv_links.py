@@ -32,6 +32,16 @@ def domain_suffixes() -> list[str]:
     )
 
 
+def page_uris(page):
+    for ref in page.annotations or []:
+        annotation = ref.get_object()
+        if annotation.get("/Subtype") == "/Link" and annotation.get("/A"):
+            action = annotation["/A"]
+            uri = action.get("/URI")
+            if action.get("/S") == "/URI" and isinstance(uri, str):
+                yield uri
+
+
 def extract_links(pdf: bytes) -> list[dict]:
     recognizer = LinkifyIt().tlds(domain_suffixes(), keep_old=True)
     links: dict[str, set[int]] = {}
@@ -61,16 +71,7 @@ def extract_links(pdf: bytes) -> list[dict]:
                         add("https://" + match.raw, number)
                     elif match.schema == "//":
                         add("https:" + match.raw, number)
-                for ref in page.annotations or []:
-                    annotation = ref.get_object()
-                    if annotation.get("/Subtype") != "/Link" or not annotation.get(
-                        "/A"
-                    ):
-                        continue
-                    action = annotation["/A"]
-                    uri = action.get("/URI")
-                    if action.get("/S") != "/URI" or not isinstance(uri, str):
-                        continue
+                for uri in page_uris(page):
                     if base:
                         uri = urljoin(base, uri)
                     elif uri.startswith("//"):
