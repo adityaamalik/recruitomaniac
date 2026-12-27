@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { BackLink, panelClass } from "../../../_components/ui";
 import { NewJobForm } from "./new-job-form";
 
 export const metadata: Metadata = {
@@ -9,17 +9,14 @@ export const metadata: Metadata = {
 export default function NewJobPage() {
   return (
     <div className="mx-auto max-w-3xl">
-      <Link
-        href="/dashboard"
-        className="text-sm font-medium text-(--body) hover:text-(--ink)"
-      >
-        ← Dashboard
-      </Link>
-      <h1 className="mt-4 text-3xl font-semibold tracking-tight">New job</h1>
-      <p className="mt-2 text-(--body)">
-        Describe the role in a few sentences. The AI writes a full job
-        description that you can check, save and copy.
-      </p>
+      <BackLink href="/dashboard">Dashboard</BackLink>
+      <header className={`${panelClass} mt-4`}>
+        <h1 className="text-2xl font-semibold tracking-tight">New job</h1>
+        <p className="mt-2 text-sm leading-6 text-(--body)">
+          Describe the role in a few sentences. The AI writes a full job
+          description that you can check, save and copy.
+        </p>
+      </header>
 
       <NewJobForm />
     </div>

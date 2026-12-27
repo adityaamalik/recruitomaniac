@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "../../_components/icon";
-import { FormMessage, secondaryButton } from "../../_components/ui";
+import { BackLink, emptyClass, FormMessage, panelClass, secondaryButton } from "../../_components/ui";
 import { apiFetch } from "../../_lib/api";
 
 type Breakdown = { id: string; label: string; calls: number; cost_usd: number };
@@ -18,8 +18,7 @@ type Usage = {
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
 
-const panel = "min-w-0 space-y-4 rounded-2xl border border-(--line) bg-white p-4 sm:p-6";
-const emptyState = "rounded-xl border border-dashed border-(--line) p-4 text-(--body)";
+const panel = `${panelClass} space-y-4`;
 
 function Costs({ title, icon, base, rows }: { title: string; icon: IconName; base: string; rows: Breakdown[] }) {
   return (
@@ -27,7 +26,7 @@ function Costs({ title, icon, base, rows }: { title: string; icon: IconName; bas
       <h2 className="flex items-center gap-2 text-lg font-semibold">
         <Icon name={icon} className="size-5 text-(--accent)" />{title}
       </h2>
-      {rows.length === 0 ? <p className={emptyState}>No attributed calls this month.</p> : (
+      {rows.length === 0 ? <p className={emptyClass}>No attributed calls this month.</p> : (
         <ul className="space-y-2">
           {rows.map(item => (
             <li key={item.id}>
@@ -69,9 +68,7 @@ export default function UsagePage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 text-sm leading-6">
-      <Link href="/dashboard" className="inline-flex items-center gap-2 font-medium text-(--body) hover:underline">
-        <Icon name="arrow" className="size-4 rotate-180" /> Dashboard
-      </Link>
+      <BackLink href="/dashboard">Dashboard</BackLink>
       <header className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
@@ -107,7 +104,7 @@ export default function UsagePage() {
       {data && <>
         <section className={panel}>
           <h2 className="text-lg font-semibold">Usage by feature</h2>
-          {data.features.length === 0 ? <p className={emptyState}>No calls this month.</p> : (
+          {data.features.length === 0 ? <p className={emptyClass}>No calls this month.</p> : (
             <ul className="space-y-2">{data.features.map(item => (
               <li key={item.feature} className="rounded-xl border border-(--line) p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">

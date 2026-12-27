@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useEffect, useState } from "react";
 import { Icon } from "../../../_components/icon";
-import { FormMessage, primaryButton, secondaryButton } from "../../../_components/ui";
+import { BackLink, FormMessage, primaryButton, secondaryButton } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { CandidateRow } from "../../jobs/[id]/candidate-list";
 import { AiTrace } from "./ai-trace";
@@ -70,9 +70,7 @@ function Review({ params }: Props) {
       {error && <FormMessage type="error">{error}</FormMessage>}
       {!row && !error && <p role="status">Loading candidate…</p>}
       {row && <>
-        <Link href={`/dashboard/jobs/${row.job_id}`} className="inline-flex items-center gap-2 font-medium text-(--body) hover:underline">
-          <Icon name="arrow" className="size-4 rotate-180" /> Back to job
-        </Link>
+        <BackLink href={`/dashboard/jobs/${row.job_id}`}>Back to job</BackLink>
         <header className="overflow-hidden rounded-2xl border border-(--line) bg-white">
           <div className="flex flex-wrap items-center justify-between gap-5 p-5 sm:p-6">
             <div className="flex min-w-0 items-center gap-3">

@@ -72,14 +72,14 @@ export function JobList() {
 
 function JobRows({ jobs }: { jobs: DashboardJob[] }) {
   return (
-    <ul className="divide-y divide-(--line) rounded-xl border border-(--line)">
+    <ul className="space-y-2">
       {jobs.map((job) => (
         <li key={job.id}>
           <Link
             href={`/dashboard/jobs/${job.id}`}
-            className="flex items-center gap-4 px-4 py-3 transition hover:bg-(--surface)"
+            className="flex items-center gap-3 rounded-xl border border-(--line) px-4 py-3 shadow-sm transition hover:bg-(--surface)"
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 wrap-anywhere">
               <p className="font-semibold text-(--ink)">{job.title}</p>
               {/* break-words lets a long email wrap on small screens */}
               <p className="mt-0.5 break-words text-sm text-(--subtle)">
