@@ -57,7 +57,7 @@ async function Job({ params }: PageProps<"/jobs/[id]">) {
           </section>
         ))}
       </div>
-      <ApplicationForm opening={opening} />
+      <ApplicationForm key={opening.id} opening={opening} />
     </>
   );
 }

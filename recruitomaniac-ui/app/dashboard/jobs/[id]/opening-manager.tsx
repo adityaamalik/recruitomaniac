@@ -96,7 +96,7 @@ export function OpeningManager({
             <Icon name="chevron" className="size-4 group-open/create:rotate-180" />
           </summary>
           <form onSubmit={publish} className="space-y-4 border-t border-(--line) p-4">
-            <p className="text-(--body)">Applicants submit their contact details and a PDF CV. Choose any additional questions to require.</p>
+            <p className="text-(--body)">Applicants submit their contact details and a PDF CV. Choose which additional questions to show.</p>
             <fieldset className="grid gap-2 sm:grid-cols-2">
               <legend className="mb-2 font-semibold">Application questions</legend>
               {Object.entries(questionLabels).map(([key, label]) => (
