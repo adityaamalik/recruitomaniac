@@ -104,12 +104,22 @@ def reversed_dates(job: Employment) -> bool:
     return job.end[:precision] < job.start[:precision]
 
 
+def skill_pages(skill: str, pages: list[str]) -> list[int]:
+    term = " ".join(skill.casefold().split())
+    if not term:
+        return []
+    pattern = re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)")
+    return [
+        number
+        for number, page in enumerate(pages, start=1)
+        if pattern.search(" ".join(page.casefold().split()))
+    ]
+
+
 def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
-    source = "\n".join(" ".join(page.casefold().split()) for page in pages)
     errors = []
     for index, skill in enumerate(profile.skills):
-        term = " ".join(skill.casefold().split())
-        if not term or not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", source):
+        if not skill_pages(skill, pages):
             errors.append(
                 f"skills[{index}] has no literal evidence in the CV. Remove it."
             )
@@ -140,17 +150,9 @@ def profile_errors(profile: CandidateProfile, pages: list[str]) -> list[str]:
     return errors
 
 
-def build_profile(
-    clients: AiClients,
-    pages: list[str],
-    company_id: uuid.UUID,
-    *,
-    max_output_tokens: int = MAX_OUTPUT_TOKENS,
-    model: AiModel = MODEL,
-    prompt=PROMPT,
-) -> AiAnswer[CandidateProfile]:
+def resolve_profile_model(clients: AiClients, model: AiModel) -> AiModel:
     # The tag can be updated in place. Record the installed artifact with each attempt.
-    if model.is_local:
+    if model.is_local and not model.digest:
         inventory = model_inventory(clients.ollama)
         digest = next(
             (item.get("digest") for item in inventory if item["name"] == model.name),
@@ -161,7 +163,23 @@ def build_profile(
                 f"The worker cannot find {model.name}. Start Ollama and install the model, then retry."
             )
         model = AiModel("ollama", model.name, digest)
+    return model
+
+
+def build_profile(
+    clients: AiClients,
+    pages: list[str],
+    company_id: uuid.UUID,
+    *,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
+    model: AiModel = MODEL,
+    prompt=PROMPT,
+    focus: list[str] | None = None,
+) -> AiAnswer[CandidateProfile]:
+    model = resolve_profile_model(clients, model)
     payload = {"cv_pages": pages}
+    if focus:
+        payload["selected_passages"] = focus
     for correction in range(3):  # Initial read and at most two corrections.
         try:
             answer = ask_ai(
