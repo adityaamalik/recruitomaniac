@@ -1,6 +1,6 @@
 # Agent-based hiring workflow
 
-**Status** — Accepted target architecture. The first implementation is the opt-in CV analysis agent.
+**Status** — Accepted target architecture. The opt-in CV analysis agent and post-match link validation are implemented.
 
 By default, the Python backend runs a fixed sequence of model calls for CV profiling and matching. In the target design, specialist agents can choose among tools for a particular task. The workflow records progress, routes results between agents, and pauses for hiring decisions. The model strategy remains Qwen via Ollama locally and Gemini in the hosted app.
 
@@ -23,7 +23,7 @@ flowchart TD
     direct --> apply
     apply --> cv["CV analysis agent builds a profile with page references"]
     cv --> match["Matching assistant assesses each requirement"]
-    cv --> links["Validation agent checks links supplied in the CV"]
+    match --> links["Validation agent checks public web links in the CV"]
     match --> review["Recruiter reviews profile, evidence and match"]
     links -.->|"Findings appear as available"| review
     review --> shortlist{"Hiring manager decision"}
@@ -46,7 +46,7 @@ flowchart TD
 | Requirements | Read the role brief, ask clarifying questions, and draft the job description and requirements for recruiter approval. |
 | Sourcing | Search approved sources, look up existing prospects, and send an invitation to the published opening. The sourcing agent owns the initial outreach. |
 | CV analysis | Read extracted PDF text by page, revisit ambiguous passages, and validate a structured profile with evidence references. |
-| Validation | Inspect professional links supplied on the CV and record what was observable. An unavailable link is recorded as unverified. Matching can proceed independently. |
+| Validation | After a successful job match, collect web links from the original PDF and check their availability. Record source pages and HTTP or DNS outcomes. The recruiter sees a separate report and owns the hiring decision. |
 | Matching | Read the published requirements and job-relevant profile evidence. Return a finding and citations per requirement. Application code checks citations and computes the coverage score. |
 | Scheduling | Read availability, propose slots, recheck availability, and confirm a booking for the correct interview round. |
 | Communication | Send availability requests and confirmations, draft offers using approved terms, and send an offer after approval. |
@@ -55,6 +55,8 @@ flowchart TD
 ## Decision boundaries
 
 The workflow owns stage transitions and records agent actions, tool outcomes, and pending approvals so the recruiter can see what has completed and what is waiting. The hiring manager owns shortlisting, additional rounds, and the decision to prepare an offer. Automatic sourcing outreach grants permission to invite someone to apply. Offer approval remains a separate human decision.
+
+The validation stage uses a deterministic LangGraph workflow for extraction and HTTP checks. It needs no model call. New matches queue automatically and recruiters can request a check on older matches. The worker checks public HTTP and HTTPS destinations on standard ports, including redirects. Missing pages or domains are marked broken. Restricted or inconclusive responses are marked unverified. Email addresses are ignored.
 
 The CV analysis pilot uses LangGraph inside the existing profile worker. The agent can inspect a page, search the current document, and submit for extraction. It records the tool outcome and page numbers in the application’s AI history. Queries, excerpts and graph state stay out of that history.
 

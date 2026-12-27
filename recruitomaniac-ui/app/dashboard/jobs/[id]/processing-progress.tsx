@@ -34,7 +34,7 @@ export function ProcessingProgress({ progress }: { progress: ProcessingState }) 
 
   if (progress.phase === "complete") return (
     <details className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
-      <summary className="cursor-pointer font-semibold">CV processing complete</summary>
+      <summary className="cursor-pointer font-semibold">Profile and match complete</summary>
       <div className="mt-3">{milestones}</div>
     </details>
   );
