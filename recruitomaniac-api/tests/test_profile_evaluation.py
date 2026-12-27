@@ -52,3 +52,27 @@ def test_two_page_fixture_preserves_page_boundaries():
         assert gold["name"] in first
         for skill in gold["skills"]:
             assert skill in second and skill not in first
+
+
+def test_agent_benchmark_counts_incorrect_page_as_a_miss():
+    import uuid
+
+    from app.ai.cv_agent import CitedProfile
+
+    def miscite(clients, pages, company_id, **kwargs):
+        gold = GOLD[0]
+        profile = CitedProfile(**gold, skill_pages={s: [1] for s in gold["skills"]})
+        return client.AiAnswer(profile, uuid.uuid4())
+
+    result = evaluate(
+        None,
+        2048,
+        reader=miscite,
+        profiles=GOLD[:1],
+        layouts=("two-pages",),
+        check_skill_pages=True,
+    )
+    assert result["completed_profiles"] == 1
+    assert result["correct_skill_page_refs"] == 0
+    assert result["expected_skill_refs"] == 2
+    assert not result["passes_bar"]
