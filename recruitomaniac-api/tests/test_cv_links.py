@@ -86,3 +86,44 @@ def test_missing_domain(monkeypatch):
 
     monkeypatch.setattr(dns.resolver, "resolve_name", missing)
     assert public_links.check_link("https://missing.example/")["status"] == "broken"
+
+
+def test_email_is_ignored_even_when_it_uses_the_same_domain_as_a_bare_portfolio():
+    pdf = make_pdf(
+        b"BT /F1 10 Tf 10 100 Td (art.photography/work artist@art.photography) Tj ET"
+    )
+    assert [r["url"] for r in extract_links(pdf)] == ["https://art.photography/work"]
+
+
+def test_mixed_dns_results_skip_the_request(monkeypatch):
+    class Answers:
+        def addresses(self):
+            return ["1.1.1.1", "127.0.0.1"]
+
+    monkeypatch.setattr(dns.resolver, "resolve_name", lambda *a, **k: Answers())
+    monkeypatch.setattr(
+        public_links, "request_headers", lambda *a: pytest.fail("unexpected connection")
+    )
+    assert public_links.check_link("https://profile.example")["status"] == "skipped"
+
+
+def test_public_redirect_rechecks_and_pins_each_destination(monkeypatch):
+    resolved, connected = [], []
+
+    def resolve(host, timeout):
+        resolved.append(host)
+        return ["1.1.1.1" if host == "first.example" else "8.8.8.8"]
+
+    def request(url, address, timeout):
+        connected.append((url.host, address))
+        return (
+            (302, "https://second.example/portfolio")
+            if len(connected) == 1
+            else (200, None)
+        )
+
+    monkeypatch.setattr(public_links, "public_addresses", resolve)
+    monkeypatch.setattr(public_links, "request_headers", request)
+    assert public_links.check_link("https://first.example/")["status"] == "working"
+    assert resolved == ["first.example", "second.example"]
+    assert connected == [("first.example", "1.1.1.1"), ("second.example", "8.8.8.8")]

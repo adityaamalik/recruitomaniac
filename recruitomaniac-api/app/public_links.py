@@ -8,6 +8,9 @@ import dns.resolver
 import httpx
 import urllib3
 
+GLOBAL_V6 = ip_network("2000::/3")
+# Azure reserves this globally numbered address for host infrastructure.
+PLATFORM_ADDRESS = ip_address("168.63.129.16")
 MAX_REDIRECTS = 5
 LINK_TIMEOUT = 12
 
@@ -31,10 +34,15 @@ def public_addresses(host: str, timeout: float) -> list[str]:
     if not addresses:
         raise dns.resolver.NoAnswer
     for address in addresses:
-        if not address.is_global or address.is_multicast or address.is_reserved:
+        if (
+            not address.is_global
+            or address.is_multicast
+            or address.is_reserved
+            or address == PLATFORM_ADDRESS
+        ):
             raise ExcludedDestination
         if address.version == 6 and (
-            address not in ip_network("2000::/3") or address.sixtofour or address.teredo
+            address not in GLOBAL_V6 or address.sixtofour or address.teredo
         ):
             raise ExcludedDestination
     return [str(ip) for ip in sorted(addresses, key=lambda a: a.version)]
@@ -51,15 +59,18 @@ def request_headers(url: httpx.URL, address: str, timeout: float):
     else:
         pool = urllib3.HTTPConnectionPool(address, 80)
     host_header = f"[{host}]" if ":" in host else host
-    with pool, pool.urlopen(
-        "GET",
-        url.raw_path.decode("ascii"),
-        headers={"Host": host_header, "User-Agent": "Recruitomaniac-LinkCheck/1.0"},
-        timeout=urllib3.Timeout(total=timeout, connect=min(3, timeout)),
-        redirect=False,
-        retries=False,
-        preload_content=False,
-    ) as response:
+    with (
+        pool,
+        pool.urlopen(
+            "GET",
+            url.raw_path.decode("ascii"),
+            headers={"Host": host_header, "User-Agent": "Recruitomaniac-LinkCheck/1.0"},
+            timeout=urllib3.Timeout(total=timeout, connect=min(3, timeout)),
+            redirect=False,
+            retries=False,
+            preload_content=False,
+        ) as response,
+    ):
         return response.status, response.headers.get("Location")
 
 
