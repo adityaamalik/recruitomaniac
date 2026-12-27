@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormMessage, panelClass, primaryButton, secondaryButton } from "../_components/ui";
 import { logOut } from "../_lib/auth";
 import { useCurrentUser } from "../_lib/use-current-user";
+import { PotentialCandidates } from "./potential-candidates";
 import { JobList } from "./job-list";
 
 export function DashboardContent() {
@@ -71,6 +72,8 @@ export function DashboardContent() {
           <JobList />
         </div>
       </section>
+
+      <PotentialCandidates />
     </div>
   );
 }
