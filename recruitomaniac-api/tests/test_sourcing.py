@@ -206,3 +206,14 @@ def test_repeated_click_and_expired_run(empty_tables, fake_ai, monkeypatch):
     )
     assert client.post(path, headers=owner).status_code == 202
     assert len(calls) == 2 and calls[0][1] != calls[1][1]
+
+
+def test_explicit_named_contact_survives_model_omission():
+    from app.ai.sourcing import professional_email
+
+    text, contacts = mask_contacts(
+        "Professional enquiries for Robin Field: robin@studio.example"
+    )
+    page = {"text": text, "contacts": contacts}
+    assert professional_email(page, "Robin Field", "") == "robin@studio.example"
+    assert professional_email(page, "Robin Fields", "") is None

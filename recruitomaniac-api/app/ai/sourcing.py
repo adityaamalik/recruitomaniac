@@ -52,6 +52,42 @@ def mask_contacts(text):
     return EMAIL.sub(replace, text), contacts
 
 
+def professional_email(page, name, contact_quote):
+    # A model sometimes omits even an explicitly labelled professional contact.
+    # Accept a literal named contact line as evidence independently of that choice.
+    named = re.escape(name)
+    labelled = re.findall(
+        rf"(?:professional (?:enquiries|inquiries)|business (?:enquiries|inquiries)|contact) (?:for )?{named}\s*[:–—-]\s*(\[contact_\d+\])",
+        page["text"],
+        flags=re.IGNORECASE,
+    )
+    markers = set(labelled)
+    if (
+        name in contact_quote
+        and contact_quote in page["text"]
+        and len(contact_quote) <= 350
+    ):
+        markers.update(marker for marker in page["contacts"] if marker in contact_quote)
+    emails = {
+        page["contacts"][marker] for marker in markers if marker in page["contacts"]
+    }
+    if len(emails) != 1:
+        return None
+    email = emails.pop()
+    if email.partition("@")[0].lower() in {
+        "info",
+        "press",
+        "support",
+        "careers",
+        "admin",
+        "jobs",
+        "editor",
+        "noreply",
+    }:
+        return None
+    return email
+
+
 def collect_findings(findings, pages, requirements):
     prospects = []
     for finding in findings:
@@ -69,14 +105,7 @@ def collect_findings(findings, pages, requirements):
             and quote in page["text"]
         ):
             continue
-        contact = finding.contact_quote.strip()
-        email = None
-        if name in contact and contact in page["text"] and len(contact) <= 350:
-            emails = {
-                value for marker, value in page["contacts"].items() if marker in contact
-            }
-            if len(emails) == 1:
-                email = emails.pop()
+        email = professional_email(page, name, finding.contact_quote.strip())
         item = {
             "source": page["url"],
             "requirement": requirements[finding.requirement],
