@@ -68,12 +68,17 @@ def professional_email(page, name, contact_quote):
         flags=re.IGNORECASE,
     )
     markers = set(labelled)
-    if (
-        name in contact_quote
-        and contact_quote in page["text"]
-        and len(contact_quote) <= 350
-    ):
-        markers.update(marker for marker in page["contacts"] if marker in contact_quote)
+    if contact_quote and len(contact_quote) <= 350 and contact_quote in page["text"]:
+        # A quotation may mention several people. Require the address to follow
+        # this person's name directly or through an explicit contact label.
+        markers.update(
+            re.findall(
+                rf"(?<!\w){named}(?!\w)\s*(?:[:(<>–—|-]\s*)?"
+                rf"(?:(?:e-?mail|contact|can be reached at)\s*:?\s*)?(\[contact_\d+\])",
+                contact_quote,
+                flags=re.IGNORECASE,
+            )
+        )
     emails = {
         page["contacts"][marker] for marker in markers if marker in page["contacts"]
     }

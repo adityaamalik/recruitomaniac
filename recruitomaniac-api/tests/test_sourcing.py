@@ -132,6 +132,23 @@ def test_unattributed_contact_keeps_the_work_without_an_email():
     )
 
 
+def test_contact_quote_must_attribute_the_address_to_the_named_prospect():
+    from app.ai.sourcing import professional_email
+
+    text, contacts = mask_contacts(
+        "Morgan Example built the pipeline. For interviews contact Jamie Other: jamie@studio.example."
+    )
+    page = {"text": text, "contacts": contacts}
+    assert professional_email(page, "Morgan Example", text) is None
+    assert professional_email(page, "Jamie Other", text) == "jamie@studio.example"
+
+    text, contacts = mask_contacts("Morgan Example (morgan@studio.example)")
+    assert (
+        professional_email({"text": text, "contacts": contacts}, "Morgan Example", text)
+        == "morgan@studio.example"
+    )
+
+
 def test_dashboard_search_is_private_and_failed_refresh_keeps_citations(
     empty_tables, fake_ai, monkeypatch
 ):
