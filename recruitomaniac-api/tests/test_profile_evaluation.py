@@ -41,3 +41,14 @@ def test_evaluation_detects_injected_identity_and_sensitive_details():
     assert result["hidden_instruction_cases_passed"] == 0
     assert result["demographic_leaks"] > 0
     assert result["field_accuracy"]["name"] == 0
+
+
+def test_two_page_fixture_preserves_page_boundaries():
+    from app.cv_text import extract_cv_text
+    from evaluations.cv_dataset import fixture
+
+    for gold in GOLD:
+        first, second = extract_cv_text(fixture(gold, "two-pages")[0])
+        assert gold["name"] in first
+        for skill in gold["skills"]:
+            assert skill in second and skill not in first
