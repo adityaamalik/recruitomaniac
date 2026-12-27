@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { emptyClass, fieldClass, FormMessage, panelClass, primaryButton, secondaryButton } from "../_components/ui";
-import { apiFetch } from "../_lib/api";
+import { emptyClass, fieldClass, FormMessage, primaryButton, secondaryButton } from "../../../_components/ui";
+import { apiFetch } from "../../../_lib/api";
 
 type Work = { source: string; quote: string; requirement: string };
 type Prospect = { name: string; email: string | null; contact_source: string | null; work: Work[] };
@@ -37,7 +37,7 @@ function ProspectCard({ prospect }: { prospect: Prospect }) {
   );
 }
 
-export function PotentialCandidates() {
+export function PotentialCandidates({ jobId, openingsRevision }: { jobId: string; openingsRevision: number }) {
   const [report, setReport] = useState<Report | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [revision, setRevision] = useState(0);
@@ -50,7 +50,7 @@ export function PotentialCandidates() {
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const response = await apiFetch("/recruiter/sourcing", { cache: "no-store", signal: controller.signal });
+        const response = await apiFetch(`/recruiter/sourcing?job_id=${encodeURIComponent(jobId)}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
         const data: Report = await response.json();
         if (controller.signal.aborted) return;
@@ -63,7 +63,7 @@ export function PotentialCandidates() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [revision]);
+  }, [jobId, openingsRevision, revision]);
 
   async function search() {
     if (!opening) return;
@@ -79,22 +79,22 @@ export function PotentialCandidates() {
     finally { setStarting(false); }
   }
 
-  return <section className={panelClass}>
-    <h2 className="text-lg font-semibold tracking-tight">Potential candidates</h2>
-    <p className="mt-1 text-sm text-(--body)">Discover people through public work relevant to a published opening.</p>
+  return <div className="space-y-4 text-sm">
     {error && <div className="mt-4"><FormMessage type="error">{error} <button type="button" className="underline" onClick={() => setRevision(value => value + 1)}>Refresh</button></FormMessage></div>}
     {!report && !error && <p role="status" className="mt-4 text-sm">Loading openings…</p>}
     {report && !report.enabled && <p className={emptyClass + " mt-4"}>Live sourcing is disabled on this deployment.</p>}
-    {report?.enabled && !opening && <p className={emptyClass + " mt-4"}>Publish an opening to start finding prospects.</p>}
+    {report?.enabled && !opening && <p className={emptyClass + " mt-4"}>Publish an opening from Job openings to start finding prospects for this job.</p>}
     {opening && <div className="mt-4 space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-0 flex-1 text-sm font-medium">Job opening
+        {report && report.openings.length > 1 ? <label className="min-w-0 flex-1 text-sm font-medium">Job opening
           <select className={fieldClass} value={opening.id} onChange={event => setSelectedId(event.target.value)}>
             {report?.openings.map(item => <option key={item.id} value={item.id}>
               {item.title} · {item.location} · {new Date(item.published_at).toLocaleString()}{item.is_open ? "" : " · Closed"}
             </option>)}
           </select>
-        </label>
+        </label> : <p className="min-w-0 flex-1 self-center wrap-anywhere text-(--body)">
+          {opening.title} · {opening.location}{opening.is_open ? "" : " · Closed"}
+        </p>}
         {opening.is_open && <button type="button" className={(opening.completed_at ? secondaryButton : primaryButton) + " px-4 py-2 text-sm"} onClick={search} disabled={starting || opening.status === "running"}>
           {opening.status === "running" || starting ? "Searching…" : opening.status === "not_started" ? "Find prospects" : "Search again"}
         </button>}
@@ -107,5 +107,5 @@ export function PotentialCandidates() {
         {opening.prospects.map(person => <ProspectCard key={person.name + person.work[0]?.source} prospect={person} />)}
       </ul>}
     </div>}
-  </section>;
+  </div>;
 }

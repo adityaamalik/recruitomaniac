@@ -39,19 +39,26 @@ def report_status(report):
 
 
 @router.get("/sourcing")
-def dashboard(user: LoggedInUser, db: DbSession, response: Response):
+def dashboard(
+    user: LoggedInUser,
+    db: DbSession,
+    response: Response,
+    job_id: uuid.UUID | None = None,
+):
     response.headers["Cache-Control"] = "private, no-store"
     if not enabled():
         return {"enabled": False, "openings": []}
-    rows = db.execute(
+    query = (
         select(Opening, SourcingReport)
         .join(Job, Opening.job_id == Job.id)
         .outerjoin(SourcingReport, SourcingReport.opening_id == Opening.id)
         .where(Job.company_id == user.company_id)
         .order_by(Opening.is_open.desc(), Opening.created_at.desc(), Opening.id)
     )
+    if job_id is not None:
+        query = query.where(Opening.job_id == job_id)
     openings = []
-    for opening, report in rows:
+    for opening, report in db.execute(query):
         status, error = report_status(report)
         openings.append(
             {

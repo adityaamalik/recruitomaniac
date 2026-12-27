@@ -15,9 +15,11 @@ import { ReceivedApplications } from "./received-applications";
 export function OpeningManager({
   jobId,
   ready,
+  onOpeningsChanged,
 }: {
   jobId: string;
   ready: boolean;
+  onOpeningsChanged: () => void;
 }) {
   const [openings, setOpenings] = useState<Opening[] | null>(null);
   const [error, setError] = useState("");
@@ -56,6 +58,7 @@ export function OpeningManager({
       if (!response.ok) throw new Error();
       const opening: Opening = await response.json();
       setOpenings((current) => [opening, ...(current ?? [])]);
+      onOpeningsChanged();
     } catch {
       setError(
         "Could not confirm publication. Refresh to check the opening list.",
@@ -78,6 +81,7 @@ export function OpeningManager({
           item.id === id ? { ...item, is_open: false } : item,
         ) ?? null,
       );
+      onOpeningsChanged();
     } catch {
       setError("Could not close the opening.");
     } finally {

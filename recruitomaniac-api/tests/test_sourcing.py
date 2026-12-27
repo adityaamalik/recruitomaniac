@@ -182,6 +182,26 @@ def test_dashboard_search_is_private_and_failed_refresh_keeps_citations(
         assert db.scalar(select(Candidate)) is None
 
 
+def test_job_sourcing_only_lists_openings_from_that_job_and_company(empty_tables):
+    from tests.helpers import client
+
+    owner = log_in("owner@studio.example")
+    other = log_in("owner@other.example")
+    job = ready_job(owner)
+    first = publish(owner, job).json()["id"]
+    second = publish(owner, job).json()["id"]
+    publish(owner, ready_job(owner))
+    client.post(f"/recruiter/openings/{first}/close", headers=owner)
+
+    path = f"/recruiter/sourcing?job_id={job['id']}"
+    openings = client.get(path, headers=owner).json()["openings"]
+    assert [(row["id"], row["is_open"]) for row in openings] == [
+        (second, True),
+        (first, False),
+    ]
+    assert client.get(path, headers=other).json()["openings"] == []
+
+
 def test_repeated_click_and_expired_run(empty_tables, fake_ai, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
