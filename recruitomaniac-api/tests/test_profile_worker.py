@@ -188,12 +188,9 @@ def test_retry_existing_date_failure_keeps_profile_and_allows_matching(
         == "pending"
     )
     proposal = PROFILE | {"work_history": [employment("2024", "2020")]}
-    findings = {
-        "findings": [
-            {"requirement_index": i, "supported": False, "evidence": []}
-            for i in range(len(job["description"]["requirements"]))
-        ]
-    }
+    from tests.helpers import missing_match
+
+    findings = missing_match(job["description"])
     fake_ollama(
         local_ollama(
             *(ollama_reply(proposal) for _ in range(3)), ollama_reply(findings)

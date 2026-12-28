@@ -19,6 +19,7 @@ Then each saved answer still says which prompt wrote it.
 import logging
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
@@ -287,6 +288,8 @@ def ask_ai[Output: BaseModel](
     max_output_tokens: int,
     company_id: uuid.UUID,
     step: str | None = None,
+    thinking: bool = False,
+    progress=None,
 ) -> AiAnswer[Output]:
     """Ask a model, and get back an answer in the format of `response_model`.
 
@@ -335,14 +338,21 @@ def ask_ai[Output: BaseModel](
             started = time.perf_counter()
 
             try:
-                reply = send(
-                    clients,
-                    current_model,
-                    instructions=prompt.text,
-                    text=text,
-                    response_model=response_model,
-                    max_output_tokens=max_output_tokens,
+                reservation = call.get("reservation")
+                tracker = (
+                    progress(reservation) if progress and reservation else nullcontext()
                 )
+                with tracker as on_chunk:
+                    reply = send(
+                        clients,
+                        current_model,
+                        instructions=prompt.text,
+                        text=text,
+                        response_model=response_model,
+                        max_output_tokens=max_output_tokens,
+                        thinking=thinking,
+                        on_chunk=on_chunk,
+                    )
             except ProviderError as problem:
                 save_call(
                     **call,

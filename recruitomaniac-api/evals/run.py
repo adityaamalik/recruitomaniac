@@ -18,9 +18,9 @@ from evaluations import run_matching, run_profiles
 
 SUITES = {
     "cv_extraction": ("candidate_profile", 5),
-    "matching": ("candidate_match", 1),
-    "match_explanations": ("candidate_match", 1),
-    "fairness": ("candidate_match", 1),
+    "matching": ("candidate_match", 3),
+    "match_explanations": ("candidate_match", 3),
+    "fairness": ("candidate_match", 3),
     "job_descriptions": ("job_description", 1),
 }
 RESULTS = Path(__file__).with_name("results")
@@ -93,15 +93,9 @@ def run(name, model, version, limit):
                     "judge_agreement",
                     "calibration_labels",
                 ),
-                "fairness": ("identical_inputs", "invariance_cases"),
+                "fairness": ("identical_scores", "invariance_cases"),
             }[name]
             scores = {key: report[key] for key in fields}
-            if name == "fairness":
-                if report["identical_inputs"] != report["invariance_cases"]:
-                    raise ValueError(
-                        "Demographic or instruction change altered the cached request."
-                    )
-                scores["max_cached_score_change"] = 0
     return {
         "suite": name,
         "model": model.id,

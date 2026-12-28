@@ -137,7 +137,7 @@ export function CandidateProfile({ candidateId, expanded = false }: { candidateI
         setResult(profile);
         setProgress(processing);
         setError("");
-        if (!processing.finished) timer = setTimeout(load, 3000);
+        if (!processing.finished) timer = setTimeout(load, processing.live_match ? 1500 : 3000);
       } catch {
         if (!controller.signal.aborted) setError("Could not load the candidate profile. Please try again.");
       }

@@ -1,6 +1,6 @@
 # Measuring AI features
 
-The public suites use fictional CVs, job requirements and recruiter briefs. The profile suite reads generated PDFs, including two unsearchable scans. Extraction runs locally. Matching projects professional profile fields onto terms taken from the job before sending evidence to Gemini. An ambiguous skill or an unfamiliar synonym can lower coverage. A recruiter reviews the underlying PDF and makes every hiring decision.
+The public suites use fictional CVs, job requirements and recruiter briefs. The profile suite reads generated PDFs, including two unsearchable scans. Extraction runs locally. Matching v3 sends the full stored profile and JD to the configured model for a reasoned score. Hosted requests include contact information. Earlier benchmark results reflect the previous keyword-based inputs. A recruiter reviews the underlying PDF and makes every hiring decision.
 
 ## Release measurements
 
@@ -16,7 +16,7 @@ The models incurred zero provider charges in these runs. Matching used confirmed
 
 ## Reproduce a run
 
-From the API directory, run `uv run python -m evals.run cv_extraction` or `uv run python -m evals.run job_descriptions`. For matching use, for example, `uv run python -m evals.run matching --model ollama/qwen3.5:latest --prompt-version 1`. The available suites also include `match_explanations` and `fairness`. A configured local Gemini key can run a remote comparison with `--model gemini/gemini-3.5-flash-lite --max-usd 0.25`. The limit caps estimated token charges per run, even on free-tier projects. Set it in accordance with the permitted budget. The default cap is zero. Unknown prices stop a remote request.
+From the API directory, run `uv run python -m evals.run cv_extraction` or `uv run python -m evals.run job_descriptions`. For matching use, for example, `uv run python -m evals.run matching --model ollama/qwen3.5:latest --prompt-version 3`. The available suites also include `match_explanations` and `fairness`. A configured local Gemini key can run a remote comparison with `--model gemini/gemini-3.5-flash-lite --max-usd 0.25`. The limit caps estimated token charges per run, even on free-tier projects. Set it in accordance with the permitted budget. The default cap is zero. Unknown prices stop a remote request.
 
 Results are dated JSON and Markdown files in `recruitomaniac-api/evals/results/`. Numeric metrics include the change from the previous saved run of that suite. Timing varies with hardware, model loading and quota pacing. The manual GitHub workflow starts Ollama on its runner and uses fictional inputs. The Gemini credential stays local.
 

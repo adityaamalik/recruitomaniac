@@ -6,6 +6,7 @@ so no extra package is needed. Its API is described at
 https://github.com/ollama/ollama/blob/main/docs/api.md
 """
 
+import json
 import logging
 
 import httpx
@@ -60,6 +61,8 @@ def ask(
     text: str,
     response_model: type[BaseModel],
     max_output_tokens: int,
+    thinking: bool = False,
+    on_chunk=None,
 ) -> Reply:
     """Send one request to Ollama. Raises ProviderError when it fails."""
     request = {
@@ -70,17 +73,37 @@ def ask(
         ],
         # The model must answer with JSON in the shape of `response_model`.
         "format": response_model.model_json_schema(),
-        # One complete answer, instead of word by word.
-        "stream": False,
-        # Don't "think" before answering. For a job description, thinking made
-        # Qwen 3.5 five times slower (about 60s instead of 12s) without a better
-        # result. Models that can't think ignore it.
-        "think": False,
+        "stream": on_chunk is not None,
+        "think": thinking,
         "options": {"num_predict": max_output_tokens},  # the most it may write
     }
     try:
+        if on_chunk is not None:
+            pieces = []
+            with client.stream("POST", "/api/chat", json=request) as stream:
+                stream.raise_for_status()
+                for line in stream.iter_lines():
+                    if not line.strip():
+                        continue
+                    chunk = json.loads(line)
+                    if chunk.get("error"):
+                        break
+                    message = chunk.get("message", {})
+                    delta = message.get("content") or ""
+                    pieces.append(delta)
+                    on_chunk(delta, bool(message.get("thinking")))
+                    if chunk.get("done"):
+                        return Reply(
+                            "".join(pieces),
+                            chunk.get("prompt_eval_count") or 0,
+                            chunk.get("eval_count") or 0,
+                            chunk.get("done_reason") or "unknown",
+                        )
+            raise ProviderError("Incomplete Ollama stream", temporary=True)
         response = client.post("/api/chat", json=request)
         response.raise_for_status()
+    except json.JSONDecodeError as error:
+        raise ProviderError("Invalid Ollama stream", temporary=True) from error
     except httpx.HTTPStatusError as error:
         # Ollama answered with an error, such as 404 for a model that isn't
         # installed. 5xx (for example, the model crashed) may work next time.
