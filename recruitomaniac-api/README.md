@@ -95,7 +95,7 @@ The tests never call the real Gemini or your Ollama: they use fake ones (see `te
 
 ### Requirements agent
 
-Use the authenticated `POST /recruiter/requirements/draft` endpoint to try the agent in the API docs. Send the original brief on each call.
+Open **New job** on the recruiter dashboard to draft a JD. For an ambiguous brief, the recruiter can answer any subset of the questions or select **Skip and draft**. To try the same flow in the API docs, use the authenticated `POST /recruiter/requirements/draft` endpoint and send the original brief on each call.
 
 | Request | Result |
 |---|---|

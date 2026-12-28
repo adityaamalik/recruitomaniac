@@ -7,14 +7,13 @@ import {
   LoginExpiredMessage,
   fieldClass,
   primaryButton,
+  secondaryButton,
   panelClass,
 } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 import type { JobDescription } from "../../../_lib/job-description";
-import { useAiModels } from "../../../_lib/use-ai-models";
 import { useCurrentUser } from "../../../_lib/use-current-user";
 import { JobDescriptionView } from "../job-description-view";
-import { AiModelPicker } from "./ai-model-picker";
 
 // The API accepts briefs of this length (see JobBrief in the API).
 const MIN_LENGTH = 20;
@@ -23,90 +22,90 @@ const MAX_LENGTH = 4000;
 const EXAMPLE_BRIEF =
   "Senior React developer for our payments team in Berlin. 5+ years of React and TypeScript. Small team, mostly remote.";
 
-// What POST /recruiter/job-descriptions/generate sends back.
-type GeneratedJob = {
+type Draft = {
+  status: "draft";
   ai_call_id: string;
   description: JobDescription;
 };
 
+type Review = Draft | { status: "needs_clarification"; questions: string[] };
+type Answer = { question: string; answer: string };
+
 export function NewJobForm() {
   const router = useRouter();
-  // Sends visitors who aren't logged in to /login.
   const { user, error: loginError } = useCurrentUser();
-  // The AI models the recruiter can pick from, and the one they picked.
-  const aiModels = useAiModels();
-
   const [brief, setBrief] = useState("");
-  const [job, setJob] = useState<JobDescription | null>(null);
-  // The brief the job was generated from. It's saved with the job, even if the
-  // recruiter changes the text box afterwards.
-  const [jobBrief, setJobBrief] = useState("");
-  // The API's record of the AI call that wrote the job. Saved with the job, so
-  // we know which AI model and prompt version wrote it.
-  const [aiCallId, setAiCallId] = useState("");
+  const [questions, setQuestions] = useState<string[]>([]);
+  const [draft, setDraft] = useState<(Draft & { brief: string }) | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<React.ReactNode>(null);
-  // React.ReactNode, so a message can contain a link. null means no error.
   const [error, setError] = useState<React.ReactNode>(null);
-
-  // useRef keeps a reference to the result on the page, so we can scroll to it.
+  const questionHeading = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLElement>(null);
 
-  // When a new job description arrives, scroll down to it.
   useEffect(() => {
-    if (job) {
-      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, [job]);
+    if (questions.length) questionHeading.current?.focus();
+  }, [questions]);
 
-  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  useEffect(() => {
+    if (draft) resultRef.current?.focus();
+  }, [draft]);
+
+  async function requestDraft(answers?: Answer[]) {
     setIsLoading(true);
     setError(null);
+    const originalBrief = brief.trim();
 
     try {
-      const response = await apiFetch("/recruiter/job-descriptions/generate", {
+      // JSON omits undefined on first review. An explicit [] skips the questions.
+      const response = await apiFetch("/recruiter/requirements/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief, model: aiModels.selectedId }),
+        body: JSON.stringify({ brief: originalBrief, answers }),
       });
 
       if (response.ok) {
-        const generated: GeneratedJob = await response.json();
-        setJob(generated.description);
-        setAiCallId(generated.ai_call_id);
-        setJobBrief(brief);
+        const result: Review = await response.json();
+        if (result.status === "needs_clarification") {
+          setDraft(null);
+          setQuestions(result.questions);
+        } else {
+          setDraft({ ...result, brief: originalBrief });
+          setQuestions([]);
+        }
         setSaveError(null);
       } else if (response.status === 401) {
         setError(<LoginExpiredMessage />);
-      } else if (response.status === 422) {
-        // 422: the brief's length, or a model that isn't available any more.
-        // Our API's own messages are text; FastAPI's checks send a list.
-        const body = await response.json().catch(() => null);
-        setError(
-          typeof body?.detail === "string"
-            ? body.detail
-            : `Write between ${MIN_LENGTH} and ${MAX_LENGTH.toLocaleString("en")} characters.`,
-        );
       } else {
-        // Our API explains problems in "detail", e.g. "The AI is unavailable right now."
-        // .catch: if the body isn't JSON, use null instead of failing.
         const body = await response.json().catch(() => null);
-        setError(
-          body?.detail ?? `Something went wrong (error ${response.status}).`,
-        );
+        setError(typeof body?.detail === "string"
+          ? body.detail
+          : `Couldn't prepare the draft (error ${response.status}). Please try again.`);
       }
     } catch {
-      // fetch fails like this when the API can't be reached at all.
       setError("Could not reach the API. Is it running?");
     } finally {
-      // `finally` runs whether the request worked or not.
       setIsLoading(false);
     }
   }
 
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!questions.length) {
+      void requestDraft();
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const answers = questions.map((question, index) => ({
+      question,
+      answer: String(form.get(`answer-${index}`) ?? "").trim(),
+    }));
+    void requestDraft(answers.filter(({ answer }) => answer.length > 0));
+  }
+
   async function handleSave() {
+    if (!draft) return;
     setIsSaving(true);
     setSaveError(null);
 
@@ -115,9 +114,9 @@ export function NewJobForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          brief: jobBrief,
-          description: job,
-          ai_call_id: aiCallId,
+          brief: draft.brief,
+          description: draft.description,
+          ai_call_id: draft.ai_call_id,
         }),
       });
 
@@ -162,7 +161,12 @@ export function NewJobForm() {
             maxLength={MAX_LENGTH}
             rows={5}
             value={brief}
-            onChange={(event) => setBrief(event.target.value)}
+            disabled={isLoading || isSaving}
+            onChange={(event) => {
+              setBrief(event.target.value);
+              if (questions.length) setQuestions([]);
+              setError(null);
+            }}
             placeholder={`For example: ${EXAMPLE_BRIEF}`}
             className={`${fieldClass} resize-y`}
           />
@@ -173,35 +177,53 @@ export function NewJobForm() {
           {MAX_LENGTH.toLocaleString("en")} characters
         </p>
 
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0 flex-1 basis-72">
-            <AiModelPicker
-              models={aiModels.models}
-              selectedId={aiModels.selectedId}
-              onSelect={aiModels.selectModel}
-              error={aiModels.error}
-            />
-          </div>
-          <button
-            type="submit"
-            // No model selected: there's nothing to generate with (yet).
-            disabled={isLoading || !aiModels.selectedId}
+        {questions.length > 0 && (
+          <section aria-labelledby="questions-title" className="space-y-4 rounded-xl border border-(--line) bg-(--surface) p-4">
+            <div>
+              <h2 id="questions-title" ref={questionHeading} tabIndex={-1} className="font-semibold text-(--ink)">
+                Clarify the role
+              </h2>
+              <p className="mt-1 text-(--body)">Answer any questions that help describe the role, or skip this round.</p>
+            </div>
+            {questions.map((question, index) => (
+              <label key={index} className="block font-medium text-(--ink)">
+                {question}
+                <textarea
+                  name={`answer-${index}`}
+                  maxLength={1000}
+                  rows={2}
+                  readOnly={isLoading}
+                  className={`${fieldClass} resize-y font-normal`}
+                />
+              </label>
+            ))}
+          </section>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit"
+            disabled={isLoading || isSaving || brief.trim().length < MIN_LENGTH}
             className={`${primaryButton} px-6 py-3`}
           >
-            {isLoading
-              ? "Writing job description..."
-              : job
-                ? "Generate again"
-                : "Generate"}
+            {questions.length ? "Draft with answers" : draft ? "Generate again" : "Generate draft"}
           </button>
+          {questions.length > 0 && (
+            <button type="button" disabled={isLoading} onClick={() => void requestDraft([])}
+              className={`${secondaryButton} px-6 py-3`}>
+              Skip and draft
+            </button>
+          )}
+          <span role="status" className="text-(--body)">
+            {isLoading && (questions.length ? "Writing draft…" : "Reviewing brief…")}
+          </span>
         </div>
 
         {error && <FormMessage type="error">{error}</FormMessage>}
       </form>
 
-      {job && (
+      {draft && (
         // scroll-mt-6 leaves a little space above the result after scrolling.
-        <section ref={resultRef} className="mt-10 scroll-mt-6 space-y-4">
+        <section ref={resultRef} tabIndex={-1} aria-label="Job description draft" className="mt-10 scroll-mt-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-(--line) bg-white px-5 py-4">
             <p className="text-sm text-(--body)">
               Not saved yet. Save it to find it on your dashboard later.
@@ -209,7 +231,7 @@ export function NewJobForm() {
             <button
               type="button"
               onClick={handleSave}
-              disabled={isSaving}
+              disabled={isSaving || isLoading}
               className={`${primaryButton} px-6 py-2.5`}
             >
               {isSaving ? "Saving..." : "Save job"}
@@ -217,7 +239,7 @@ export function NewJobForm() {
           </div>
           {saveError && <FormMessage type="error">{saveError}</FormMessage>}
 
-          <JobDescriptionView job={job} />
+          <JobDescriptionView job={draft.description} />
         </section>
       )}
     </>
