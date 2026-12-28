@@ -118,7 +118,7 @@ function CandidateCard({ row }: { row: CandidateRow }) {
         {row.score !== null ? (
           <>
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-(--accent-soft) px-2.5 py-1 font-semibold tabular-nums text-(--accent)">
-              <Icon name="focus" className="size-4" /> {row.score}% coverage
+              <Icon name="focus" className="size-4" /> {row.score}% AI match
             </span>
             {row.requirement_count != null && row.supported_count != null && (
               <>
@@ -128,7 +128,7 @@ function CandidateCard({ row }: { row: CandidateRow }) {
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-(--body)">
                   <Icon name="minus" className="size-4" />
-                  {row.requirement_count - row.supported_count} unconfirmed
+                  {row.requirement_count - row.supported_count} to review
                 </span>
               </>
             )}

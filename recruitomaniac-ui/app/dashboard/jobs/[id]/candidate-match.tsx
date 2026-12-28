@@ -3,39 +3,55 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../../_lib/api";
 import { ProcessingProgress, type ProcessingState } from "./processing-progress";
-import { Icon } from "../../../_components/icon";
 import { FormMessage, secondaryButton } from "../../../_components/ui";
 
-type Finding = { requirement: string; supported: boolean; evidence: string[]; reason?: string };
+type Finding = {
+  requirement: string;
+  supported: boolean;
+  status?: "matched" | "partial" | "insufficient_evidence";
+  evidence: string[];
+  sources?: string[];
+  reason?: string;
+};
 type MatchReport = {
   status: "pending" | "done" | "failed";
   profile_status: "pending" | "done" | "failed";
   profile_error: string | null;
   stale: boolean;
   budget_paused: boolean;
-  result: { score: number; summary: string; findings?: Finding[] } | null;
+  result: { score: number; summary: string; findings?: Finding[]; nice_to_have?: Finding[] } | null;
 };
 
-function Findings({ supported, items }: { supported: boolean; items: Finding[] }) {
-  const title = supported ? "Matched requirements" : "Requirements needing more evidence";
-  const color = supported ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900";
+function sourceLabel(path: string) {
+  return path.replace(/\[(\d+)\]/g, (_, index) => " " + (Number(index) + 1))
+    .replaceAll("_", " ").replace(".", " · ");
+}
+
+function Findings({ title, items, color }: { title: string; items: Finding[]; color: string }) {
+  if (!items.length) return null;
   return (
     <section className="overflow-hidden rounded-xl border border-(--line) bg-white">
       <h2 className={`flex items-center gap-2 px-4 py-3 text-base font-semibold ${color}`}>
-        <Icon name={supported ? "check" : "minus"} className="size-4 shrink-0" />
         {title} ({items.length})
       </h2>
-      {items.length === 0 && <p className="p-4 text-(--body)">No requirements in this category.</p>}
       <ul className="divide-y divide-(--line)">
-        {items.map(item => (
-          <li key={item.requirement} className="space-y-2 p-4">
+        {items.map((item, index) => (
+          <li key={index} className="space-y-2 p-4">
             <h3 className="font-semibold">{item.requirement}</h3>
+            {title === "Nice to have" && <p className="text-sm font-medium text-(--accent)">
+              {item.supported ? "Matched" : item.status === "partial" ? "Partial match" : "Needs evidence"}
+            </p>}
             <p>{item.reason || (item.supported
               ? "The cited profile evidence supports this requirement."
               : "The profile does not establish all parts of this requirement.")}</p>
-            {item.evidence.length > 0 && <p className="rounded-lg bg-(--surface) px-3 py-2">
-              <strong>Profile evidence</strong> · {item.evidence.join(", ")}
-            </p>}
+            {item.evidence.map((quote, i) => (
+              <blockquote key={i} className="rounded-lg bg-(--surface) px-3 py-2">
+                <p>“{quote}”</p>
+                <footer className="mt-1 text-xs capitalize text-(--subtle)">
+                  {item.sources?.[i] ? sourceLabel(item.sources[i]) : "Profile evidence"}
+                </footer>
+              </blockquote>
+            ))}
           </li>
         ))}
       </ul>
@@ -101,12 +117,18 @@ export function CandidateMatch({ candidateId, expanded = false }: { candidateId:
     {report?.stale && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">The job or matching configuration has changed since this report. Check again for an updated result.</p>}
     {report?.result && <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-(--line) bg-(--accent-soft) p-4">
-        <p className="font-semibold text-(--accent)"><span className="text-2xl tabular-nums">{report.result.score}%</span> requirement coverage</p>
+        <p className="font-semibold text-(--accent)"><span className="text-2xl tabular-nums">{report.result.score}%</span> {report.result.nice_to_have ? "AI match" : "requirement coverage"}</p>
         <p>{report.result.summary}</p>
       </div>
       {report.result.findings ? <>
-        <Findings supported items={report.result.findings.filter(item => item.supported)} />
-        <Findings supported={false} items={report.result.findings.filter(item => !item.supported)} />
+        <Findings title="Matched requirements" color="bg-emerald-50 text-emerald-900"
+          items={report.result.findings.filter(item => item.supported)} />
+        <Findings title="Partial matches" color="bg-amber-50 text-amber-900"
+          items={report.result.findings.filter(item => item.status === "partial")} />
+        <Findings title="Requirements needing more evidence" color="bg-(--surface) text-(--ink)"
+          items={report.result.findings.filter(item => !item.supported && item.status !== "partial")} />
+        <Findings title="Nice to have" color="bg-(--accent-soft) text-(--accent)"
+          items={report.result.nice_to_have ?? []} />
       </> : <p>Requirement details are unavailable for this saved report.</p>}
       <p className="text-sm">Review the original CV before making a hiring decision. Missing evidence can be clarified with the candidate.</p>
     </>}
