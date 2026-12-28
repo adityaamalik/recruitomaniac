@@ -88,3 +88,34 @@ def test_search_limit_is_reserved_before_network_and_survives_requeue():
     assert "exhausted" in tools.search("new book")["error"]
     assert search.search.call_count == 2
     assert requeue({"actions": ["search", "read", "search"]})["searches"] == 2
+
+
+def test_late_evidence_and_ranked_navigation(monkeypatch):
+    async def download(url, document):
+        menu = "".join(f'<a href="/page-{i}">menu</a>' for i in range(25))
+        document.update(
+            url=url,
+            html=True,
+            body=menu
+            + "<article>"
+            + "intro " * 1200
+            + 'By Mira Quill<a href="/publications">Works</a></article>',
+        )
+        return {"status": "working"}
+
+    monkeypatch.setattr(web, "bounded_check", download)
+    tools = web.ResearchTools(
+        Mock(), [{"status": "working", "url": "https://work.example"}]
+    )
+    page = tools.visit("read", 0)
+    assert page["text"].find("Mira Quill") > 4500
+    assert "https://work.example/publications" in page["targets"].values()
+
+
+def test_search_leads_are_not_citable_text():
+    search = Mock()
+    search.search.return_value = [
+        {"url": "https://books.example", "title": "Books", "snippet": "Illustrator"}
+    ]
+    result = web.ResearchTools(search, []).search("book")
+    assert result["leads"][0] == ["Books", "Illustrator"] and "text" not in result

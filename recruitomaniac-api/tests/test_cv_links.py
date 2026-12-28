@@ -166,3 +166,10 @@ def test_deadline_cancels_outstanding_fetch(monkeypatch):
         "detail": "Check timed out",
     }
     assert closed == [True]
+
+
+def test_degree_abbreviations_are_not_websites():
+    pdf = make_pdf(b"BT /F1 10 Tf 10 100 Td (M.Sc B.Tech portfolio.example.com) Tj ET")
+    assert [row["url"] for row in extract_links(pdf)] == [
+        "https://portfolio.example.com"
+    ]

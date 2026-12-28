@@ -18,18 +18,29 @@ class Article(HTMLParser):
         super().__init__()
         self.text = []
         self.hidden = False
+        self.hrefs = []
+        self.article = []
+        self.inside = False
 
     def handle_starttag(self, tag, attrs):
+        if tag == "article":
+            self.inside = True
+        if tag == "a" and not self.hidden and (href := dict(attrs).get("href")):
+            self.hrefs.append(href)
         if tag in ("script", "style", "noscript", "svg", "template"):
             self.hidden = True
 
     def handle_endtag(self, tag):
+        if tag == "article":
+            self.inside = False
         if tag in ("script", "style", "noscript", "svg", "template"):
             self.hidden = False
 
     def handle_data(self, data):
         if not self.hidden:
             self.text.append(data)
+            if self.inside:
+                self.article.append(data)
 
 
 def browse(html: str):
@@ -63,7 +74,15 @@ class ResearchTools:
         self.web = web
         self.urls: list[str] = []
         self.initial = {}
+        self.keywords = set()
         for link in links:
+            if link["url"].lower().rstrip("/") in {
+                "https://m.sc",
+                "https://b.tech",
+                "https://m.tech",
+                "https://b.sc",
+            }:
+                continue
             if link["status"] not in ("broken", "skipped"):
                 self.add(link["url"], self.initial)
             if len(self.urls) >= 25:
@@ -90,9 +109,45 @@ class ResearchTools:
         except (SearchUnavailable, KeyError, TypeError):
             return {"error": "Search unavailable"}
         targets = {}
+        leads = {}
         for hit in hits:
             self.add(hit["url"], targets)
-        return {"targets": targets}
+            if hit.get("title") and hit["url"] in self.urls:
+                leads[self.urls.index(hit["url"])] = [hit["title"], hit["snippet"]]
+        return {"targets": targets, **({"leads": leads} if leads else {})}
+
+    def navigation(self, base, hrefs):
+        targets = {}
+
+        def rank(href):
+            terms = set(re.findall(r"\w+", href.lower()))
+            return len(terms & self.keywords) + bool(
+                terms
+                & {
+                    "publications",
+                    "portfolio",
+                    "projects",
+                    "work",
+                    "about",
+                    "research",
+                    "readme",
+                    "awards",
+                    "certifications",
+                }
+            )
+
+        for href in sorted(dict.fromkeys(hrefs), key=rank, reverse=True):
+            if not href or href.startswith("#"):
+                continue
+            try:
+                url = urljoin(base, href)
+                if url != base:
+                    self.add(url, targets)
+            except ValueError:
+                continue
+            if len(targets) >= 15:
+                break
+        return targets
 
     def visit(self, tool, target):
         if not 0 <= target < len(self.urls):
@@ -112,21 +167,18 @@ class ResearchTools:
                     text, hrefs = browse(text)
                 except BrowserError:
                     return {"error": "Browser unavailable. Try read instead."}
-                for href in hrefs:
-                    try:
-                        self.add(urljoin(document["url"], href), targets)
-                    except ValueError:
-                        continue
-                    if len(targets) >= 15:
-                        break
             else:
                 parser = Article()
                 try:
                     parser.feed(text)
                 except (ValueError, AssertionError):
                     return {"error": "Unreadable HTML"}
-                text = " ".join(parser.text)
-        text = " ".join(text.split())[:4500]
+                # Prefer substantive article content to navigation chrome.
+                article = " ".join(parser.article)
+                text = article if len(article) > 500 else " ".join(parser.text)
+                hrefs = parser.hrefs
+            targets = self.navigation(document["url"], hrefs)
+        text = " ".join(text.split())[:50000]
         if not text:
             return {"error": "No readable text"}
         return {"url": document["url"], "text": text, "targets": targets}
