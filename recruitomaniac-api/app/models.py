@@ -206,6 +206,8 @@ class CvLinkCheck(Base):
     )
     status: Mapped[str] = mapped_column(server_default="pending")
     attempts: Mapped[int] = mapped_column(server_default="0")
+    research: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    research_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     links: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
