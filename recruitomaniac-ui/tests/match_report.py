@@ -78,6 +78,50 @@ def run():
         ):
             expect(page.get_by_text(label)).to_be_visible()
         expect(page.get_by_text("Kafka")).to_have_count(0)
+        final_report = report["result"]
+        report.update(status="pending", result=None)
+        progress = {
+            "phase": "matching",
+            "completed_steps": 3,
+            "finished": False,
+            "live_match": {
+                "model": "qwen3.5",
+                "started_at": "2026-01-01T10:00:00Z",
+                "attempt": 1,
+                "repair": False,
+                "stage": "thinking",
+                "total": 2,
+                "items": [],
+            },
+        }
+        page.route(
+            "**/recruiter/candidates/demo/processing",
+            lambda route: route.fulfill(json=progress),
+        )
+        page.reload()
+        expect(
+            page.get_by_text("Thinking through the job requirements")
+        ).to_be_visible()
+        expect(page.get_by_role("timer")).to_be_visible()
+        progress["live_match"].update(
+            stage="writing",
+            items=[
+                {
+                    "requirement": "SQL",
+                    "status": "matched",
+                    "reason": "SQL appears in the project.",
+                }
+            ],
+        )
+        expect(page.get_by_text("1 of 2 criteria checked")).to_be_visible()
+        expect(page.get_by_text("SQL appears in the project.")).to_be_visible()
+        expect(page.get_by_text("76% AI match")).to_have_count(0)
+        progress.update(
+            phase="complete", completed_steps=4, finished=True, live_match=None
+        )
+        report.update(status="done", result=final_report | {"score": 81})
+        expect(page.get_by_text("81% AI match")).to_be_visible()
+        expect(page.get_by_role("timer")).to_have_count(0)
         browser.close()
 
 

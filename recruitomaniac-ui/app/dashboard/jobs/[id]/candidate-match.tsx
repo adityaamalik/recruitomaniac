@@ -85,7 +85,7 @@ export function CandidateMatch({ candidateId, expanded = false }: { candidateId:
         setProgress(processing);
         setError("");
         if (result.status === "pending" && result.profile_status !== "failed") {
-          timer = setTimeout(load, 3000);
+          timer = setTimeout(load, processing.live_match ? 1500 : 3000);
         }
       } catch {
         if (!controller.signal.aborted) setError("Could not load the match. Please try again.");
