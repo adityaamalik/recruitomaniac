@@ -60,6 +60,7 @@ def ask(
     text: str,
     response_model: type[BaseModel],
     max_output_tokens: int,
+    thinking: bool = False,
 ) -> Reply:
     """Send one request to Ollama. Raises ProviderError when it fails."""
     request = {
@@ -72,10 +73,7 @@ def ask(
         "format": response_model.model_json_schema(),
         # One complete answer, instead of word by word.
         "stream": False,
-        # Don't "think" before answering. For a job description, thinking made
-        # Qwen 3.5 five times slower (about 60s instead of 12s) without a better
-        # result. Models that can't think ignore it.
-        "think": False,
+        "think": thinking,
         "options": {"num_predict": max_output_tokens},  # the most it may write
     }
     try:

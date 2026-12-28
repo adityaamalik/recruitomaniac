@@ -287,6 +287,7 @@ def ask_ai[Output: BaseModel](
     max_output_tokens: int,
     company_id: uuid.UUID,
     step: str | None = None,
+    thinking: bool = False,
 ) -> AiAnswer[Output]:
     """Ask a model, and get back an answer in the format of `response_model`.
 
@@ -342,6 +343,7 @@ def ask_ai[Output: BaseModel](
                     text=text,
                     response_model=response_model,
                     max_output_tokens=max_output_tokens,
+                    thinking=thinking,
                 )
             except ProviderError as problem:
                 save_call(

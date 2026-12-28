@@ -33,6 +33,7 @@ def ask(
     text: str,
     response_model: type[BaseModel],
     max_output_tokens: int,
+    thinking: bool = False,
 ) -> Reply:
     """Send one request to Gemini. Raises ProviderError when it fails."""
     config = types.GenerateContentConfig(
@@ -41,6 +42,11 @@ def ask(
         response_mime_type="application/json",
         max_output_tokens=max_output_tokens,
     )
+    if thinking:
+        config.thinking_config = types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel.HIGH,
+            include_thoughts=False,
+        )
     # Strict models need the full JSON Schema dialect for additionalProperties.
     # Preserve the SDK's existing schema representation for other features.
     if response_model.model_config.get("extra") == "forbid":
