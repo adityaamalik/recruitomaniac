@@ -102,7 +102,10 @@ def test_recruiter_can_save_an_agent_draft_and_trace_its_calls(
     assert saved.status_code == 201 and saved.json()["status"] == "draft"
     with Session(engine) as db:
         calls = db.scalars(select(AiCall)).all()
-        assert {c.feature for c in calls} == {"requirements_review", "job_description"}
+        assert {(c.feature, c.prompt_version) for c in calls} == {
+            ("requirements_review", "requirements_review.v1"),
+            ("job_description", "job_description.v2"),
+        }
         assert all(
             str(c.job_id) == saved.json()["id"] and c.provider == "ollama"
             for c in calls

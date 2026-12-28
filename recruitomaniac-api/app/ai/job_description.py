@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.ai.client import AiAnswer, AiClients, AiModel, ask_ai, load_prompt
+from app.ai.client import AiAnswer, AiClients, AiModel, Prompt, ask_ai, load_prompt
 
 # ---------------------------------------------------------------------------
 # The format. The model reads each `description`, so they double as instructions.
@@ -88,14 +88,19 @@ MAX_OUTPUT_TOKENS = 8_000
 
 
 def generate_job_description(
-    clients: AiClients, model: AiModel, brief: str, company_id: uuid.UUID
+    clients: AiClients,
+    model: AiModel,
+    brief: str,
+    company_id: uuid.UUID,
+    *,
+    prompt: Prompt = PROMPT,
 ) -> AiAnswer[JobDescription]:
     """Ask the model to write a job description for this brief."""
     return ask_ai(
         clients,
         model,
         feature="job_description",
-        prompt=PROMPT,
+        prompt=prompt,
         text=brief,
         response_model=JobDescription,
         max_output_tokens=MAX_OUTPUT_TOKENS,
