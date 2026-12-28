@@ -55,16 +55,14 @@ def inventory(history, name, keywords):
     pages = [o for o in history if o.get("text")]
     profiles = []
     for page in pages:
-        if (
-            name
-            and page.get("from_cv")
-            and (
-                match := re.search(
-                    r"(?<!\w)" + re.escape(name) + r"(?!\w)", page["text"], re.IGNORECASE
-                )
+        if name and (
+            match := re.search(
+                r"(?<!\w)" + re.escape(name) + r"(?!\w)", page["text"], re.IGNORECASE
             )
         ):
-            profiles.append((page, match.group()))
+            page["identity"] = match.group()
+            if page.get("from_cv"):
+                profiles.append((page, match.group()))
     for page in pages:
         page["passages"] = passages(
             page["text"], keywords, max(2, min(9, 48 // len(pages)))
@@ -76,7 +74,14 @@ def inventory(history, name, keywords):
     return [
         {
             key: page[key]
-            for key in ("observation", "url", "passages", "attribution", "from_cv")
+            for key in (
+                "observation",
+                "url",
+                "passages",
+                "identity",
+                "attribution",
+                "from_cv",
+            )
             if key in page
         }
         for page in pages
@@ -98,3 +103,46 @@ def planning_view(history, keywords):
             summary["targets"] = dict(list(item["targets"].items())[:6])
         view.append(summary)
     return view
+
+
+def cv_claims(cv, priorities):
+    # Number exact CV passages before inference. Join wrapped bullet lines while
+    # keeping separate headings and projects independently addressable.
+    claims = []
+    for line in cv.splitlines():
+        raw = line.strip()
+        value = raw.lstrip("•-–\x7f ").strip()
+        if not value or "@" in value:
+            continue
+        if (
+            claims
+            and value == raw
+            and value[0].islower()
+            and len(claims[-1]) + len(value) < 600
+        ):
+            claims[-1] += " " + value
+        elif len(value) >= 5:
+            claims.append(value)
+    return list(dict.fromkeys([*priorities, *claims]))
+
+
+def evidence_table(pages, name):
+    # Only give the reporter passages with an observable identity route.
+    table = []
+    for page in pages:
+        identity = page.get("attribution", {}).get("name") or page.get("identity")
+        if not identity or not name:
+            continue
+        for key, text in page["passages"].items():
+            table.append(
+                {
+                    "id": len(table),
+                    "observation": page["observation"],
+                    "key": key,
+                    "url": page["url"],
+                    "text": text,
+                    "identity": identity,
+                    "profile": page.get("attribution", {}).get("url"),
+                }
+            )
+    return table

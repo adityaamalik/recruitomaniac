@@ -118,16 +118,10 @@ def test_match_queues_private_report_for_both_intakes(
                     "summary": "Portfolio available.",
                     "findings": [
                         {
-                            "claim": "Project portfolio",
+                            "claim_id": 0,
                             "status": "supported",
                             "reason": "The site identifies the author.",
-                            "citations": [
-                                {
-                                    "observation": 0,
-                                    "quote": "project portfolio",
-                                    "identity_quote": "Alex Example",
-                                }
-                            ],
+                            "evidence_ids": [0],
                             "question": "",
                         }
                     ],

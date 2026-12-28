@@ -38,8 +38,21 @@ def test_unverified_citations_are_rejected(changes):
     assert not checked and errors
 
 
+def selection(**changes):
+    fields = {
+        "claim_id": 0,
+        "evidence_ids": [0],
+        "reason": FINDING["reason"],
+        "status": "supported",
+        "question": "",
+    }
+    return agent.Assessment(
+        summary="Review", findings=[agent.Decision(**(fields | changes))]
+    )
+
+
 def run(monkeypatch, answers):
-    answers = [agent.Plan(priorities=[CV], targets=[]), *answers]
+    answers = [agent.Plan(priorities=[CV, "Moon Orchard"], targets=[]), *answers]
     web = Mock(initial={})
     web.activity.searches = 0
     web.visit.return_value = PAGE
@@ -78,8 +91,8 @@ def test_search_then_read_and_correct_a_misattributed_citation(monkeypatch):
             action("search"),
             action("read"),
             action("finish"),
-            report(),
-            report(citations=[REF | {"observation": 1}]),
+            selection(evidence_ids=[99]),
+            selection(),
         ],
     )
     assert events == [
@@ -98,15 +111,16 @@ def test_search_then_read_and_correct_a_misattributed_citation(monkeypatch):
 def test_repeated_actions_do_not_repeat_requests_or_exceed_the_budget(monkeypatch):
     result, events, web = run(
         monkeypatch,
-        [action("search")] * 4 + [report(status="insufficient_evidence", citations=[])],
+        [action("search")] * 3
+        + [selection(status="insufficient_evidence", evidence_ids=[])],
     )
-    assert events.count("search") == 4
+    assert events.count("search") == 3
     web.search.assert_called_once()
     assert result["findings"][0]["status"] == "insufficient_evidence"
 
 
 def test_missing_sources_leave_only_the_original_cv_claim(monkeypatch):
-    result, _, _ = run(monkeypatch, [action("finish"), report(), report()])
+    result, _, _ = run(monkeypatch, [action("finish"), selection(), selection()])
     (item,) = result["findings"]
     assert item["status"] == "insufficient_evidence"
     assert item["citations"] == [] and item["question"] == ""
@@ -114,12 +128,10 @@ def test_missing_sources_leave_only_the_original_cv_claim(monkeypatch):
 
 
 def test_repair_does_not_lose_good_findings_or_publish_a_bad_summary(monkeypatch):
-    first = report()
-    first.findings.append(
-        agent.Finding(**(FINDING | {"claim": "Moon Orchard", "citations": []}))
-    )
+    first = selection()
+    first.findings.append(selection(claim_id=1, evidence_ids=[]).findings[0])
     result, _, _ = run(
-        monkeypatch, [action("read"), action("finish"), first, report(claim="invented")]
+        monkeypatch, [action("read"), action("finish"), first, selection(claim_id=-1)]
     )
     by_claim = {item["claim"]: item for item in result["findings"]}
     assert by_claim[CV]["citations"][0]["url"] == PAGE["url"]
@@ -130,7 +142,7 @@ def test_repair_does_not_lose_good_findings_or_publish_a_bad_summary(monkeypatch
 def test_no_verbatim_claims_returns_explicit_inconclusive_result(monkeypatch):
     result, _, _ = run(
         monkeypatch,
-        [action("finish"), report(claim="invented"), report(claim="invented")],
+        [action("finish"), selection(claim_id=-1), selection(claim_id=-1)],
     )
     assert not result["findings"] and "original PDF" in result["summary"]
 
@@ -166,11 +178,11 @@ def test_wrong_attribution_gets_a_specific_reason_and_no_generated_explanation(
         citations=[REF | {"identity_quote": "Moon Orchard"}],
         reason="Unverified conclusion",
     )
-    result, _, _ = run(monkeypatch, [action("read"), action("finish"), draft, draft])
-    (item,) = result["findings"]
+    _, uncertain, _ = agent.check_draft(draft, [PAGE], CV, "Mira Quill")
+    item = uncertain[CV]
     assert item["status"] == "insufficient_evidence"
     assert "Full name attribution" in item["reason"]
-    assert "Unverified conclusion" not in str(result)
+    assert "Unverified conclusion" not in str(item)
 
 
 @pytest.mark.parametrize("first", [True, False])
@@ -183,7 +195,7 @@ def test_truncated_action_cannot_discard_research_or_execute_partial_input(
         if first
         else [action("read"), incomplete]
     )
-    result, events, web = run(monkeypatch, [*actions, report()])
+    result, events, web = run(monkeypatch, [*actions, selection()])
     web.visit.assert_called_once_with("read", 0)
     assert events[-1] == "reporting"
     assert result["findings"][0]["citations"][0]["url"] == PAGE["url"]

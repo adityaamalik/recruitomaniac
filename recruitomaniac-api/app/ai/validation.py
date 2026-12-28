@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.budget import note_validation
 from app.ai.client import AiUnusableAnswer, ask_ai, load_prompt
-from app.ai.evidence import inventory, planning_view, terms
+from app.ai.evidence import cv_claims, evidence_table, inventory, planning_view, terms
 from app.ai.matching import professional_sources
 from app.ai.runtime import processing_model
 from app.research_activity import ACTION_LIMIT, SEARCH_LIMIT
@@ -18,7 +18,7 @@ from app.validation_web import ResearchTools
 
 PLAN = load_prompt("validation_plan", 1)
 ACTION = load_prompt("validation_action", 2)
-REPORT = load_prompt("validation_report", 2)
+REPORT = load_prompt("validation_report", 3)
 LIMIT = ACTION_LIMIT
 
 
@@ -39,18 +39,34 @@ class Citation(BaseModel):
     identity_quote: str
 
 
+Status = Literal[
+    "supported",
+    "self_published",
+    "not_publicly_verifiable",
+    "partially_supported",
+    "insufficient_evidence",
+    "conflicting_evidence",
+    "inaccessible",
+]
+
+
+class Decision(BaseModel):
+    claim_id: int
+    status: Status
+    evidence_ids: list[int]
+    reason: str = Field(min_length=1)
+    question: str
+
+
+class Assessment(BaseModel):
+    summary: str = Field(min_length=1)
+    findings: list[Decision] = Field(min_length=1)
+
+
 class Finding(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     claim: str = Field(min_length=1)
-    status: Literal[
-        "supported",
-        "self_published",
-        "not_publicly_verifiable",
-        "partially_supported",
-        "insufficient_evidence",
-        "conflicting_evidence",
-        "inaccessible",
-    ]
+    status: Status
     citations: list[Citation]
     reason: str = Field(min_length=1)
     question: str
@@ -59,6 +75,36 @@ class Finding(BaseModel):
 class Report(BaseModel):
     summary: str = Field(min_length=1)
     findings: list[Finding] = Field(min_length=1)
+
+
+def resolve(assessment, claims, table):
+    findings = []
+    for item in assessment.findings:
+        if not 0 <= item.claim_id < len(claims):
+            continue
+        refs = []
+        for index in dict.fromkeys(item.evidence_ids):
+            if not 0 <= index < len(table):
+                refs.append(Citation(observation=-1, quote="", identity_quote=""))
+                break
+            entry = table[index]
+            refs.append(
+                Citation(
+                    observation=entry["observation"],
+                    quote=entry["key"],
+                    identity_quote=entry["identity"],
+                )
+            )
+        findings.append(
+            Finding(
+                claim=claims[item.claim_id],
+                citations=refs,
+                status=item.status,
+                reason=item.reason,
+                question=item.question,
+            )
+        )
+    return Report(summary=assessment.summary, findings=findings) if findings else None
 
 
 class State(TypedDict, total=False):
@@ -193,9 +239,11 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             processing_model(),
             feature="candidate_validation",
             prompt=prompt,
-            text=json.dumps(inputs | data, ensure_ascii=False),
+            text=json.dumps(
+                data if schema is Assessment else inputs | data, ensure_ascii=False
+            ),
             response_model=schema,
-            max_output_tokens={Report: 4096, Plan: 1024, Action: 512}[schema],
+            max_output_tokens={Assessment: 4096, Plan: 1024, Action: 512}[schema],
             company_id=company_id,
             step=prompt.name,
         )
@@ -287,18 +335,26 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
 
     def summarize(state):
         progress("reporting")
+        name = inputs["profile"].get("name")
+        claims = cv_claims(inputs["cv"], tools.activity.plan)
+        pages = inventory(state["observations"], name, keywords)
+        table = evidence_table(pages, name)
         data = {
-            "priorities": tools.activity.plan,
-            "sources": inventory(
-                state["observations"], inputs["profile"].get("name"), keywords
-            ),
+            "candidate": name,
+            "role": inputs.get("job_description", {}).get("title"),
+            "claims": [
+                {"id": i, "text": v, "priority": v in tools.activity.plan}
+                for i, v in enumerate(claims)
+            ],
+            "evidence": table,
             "unavailable": [o["error"] for o in state["observations"] if "error" in o],
         }
         verified, uncertain = {}, {}
         received_draft = False
         for attempt in range(2):
             try:
-                answer = ask(REPORT, Report, data)
+                answer = ask(REPORT, Assessment, data)
+                draft = resolve(answer.output, claims, table)
             except AiUnusableAnswer:
                 if attempt and not received_draft:
                     raise
@@ -307,12 +363,20 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
                 )
                 continue
             received_draft = True
+            if draft is None:
+                note_validation(answer.call_id, False)
+                data["correction"] = (
+                    "Select only numeric claim IDs from the supplied list."
+                )
+                continue
             checked, rejected, corrections = check_draft(
-                answer.output,
+                draft,
                 state["observations"],
                 inputs["cv"],
                 inputs["profile"].get("name"),
             )
+            if len(draft.findings) != len(answer.output.findings):
+                corrections.append("Use only supplied claim IDs.")
             note_validation(answer.call_id, not corrections)
             if (
                 not corrections
@@ -329,7 +393,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             uncertain.update(rejected)
             data["correction"] = {
                 "issues": corrections,
-                "instruction": "Keep checked claims. Copy exact CV wording and page text, or use insufficient_evidence with citations=[] when attribution is uncertain.",
+                "instruction": "Use only listed numeric IDs. Keep checked claims and use insufficient_evidence with evidence_ids=[] when attribution is uncertain.",
             }
         return {"report": partial_report(verified, uncertain)}
 
@@ -340,7 +404,14 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             and len(history) >= 3
             and all("error" in item for item in history[-3:])
         )
-        return "summarize" if stalled or len(history) >= LIMIT else "decide"
+        duplicates = sum(
+            o.get("error", "").startswith("Already tried") for o in history[-5:]
+        )
+        return (
+            "summarize"
+            if stalled or duplicates >= 2 or len(history) >= LIMIT
+            else "decide"
+        )
 
     graph = StateGraph(State)
     graph.add_node("decide", decide)
