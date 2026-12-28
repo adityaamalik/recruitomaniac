@@ -110,6 +110,20 @@ def test_reject_invalid_targets_and_labels(matched):
         assert db.scalar(select(ReviewedMatch)) is None
 
 
+@pytest.mark.parametrize(
+    "score,invalid,valid", [(0, "too_high", "too_low"), (100, "too_low", "too_high")]
+)
+def test_rating_without_expected_score_respects_scale(matched, score, invalid, valid):
+    owner, _, path, report = matched
+    with Session(engine) as db, db.begin():
+        db.scalar(select(Candidate)).match_result = report["result"] | {"score": score}
+
+    body = {"section": "overall", "assessment": invalid}
+    assert client.put(path, headers=owner, json=body).status_code == 422
+    body["assessment"] = valid
+    assert client.put(path, headers=owner, json=body).status_code == 204
+
+
 def test_stale_pending_and_replaced_matches_cannot_receive_old_reviews(
     matched, fake_ai, fake_ollama
 ):

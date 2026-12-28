@@ -68,17 +68,17 @@ def save_feedback(
     if isinstance(review, RequirementReview):
         if review.position >= len(result.get(review.section, [])):
             raise HTTPException(422, "Unknown requirement.")
-    elif review.expected_score is not None:
+    else:
         score = result["score"]
-        expected = review.expected_score
-        direction = (
-            "too_high"
-            if expected < score
-            else "too_low"
-            if expected > score
-            else "accurate"
-        )
-        if direction != review.assessment:
+        # A quick rating still needs at least one possible score on the scale.
+        allowed = {
+            "too_high": range(score),
+            "accurate": range(score, score + 1),
+            "too_low": range(score + 1, 101),
+        }[review.assessment]
+        if not allowed:
+            raise HTTPException(422, "This rating is outside the score range.")
+        if review.expected_score is not None and review.expected_score not in allowed:
             raise HTTPException(422, "The expected score must agree with the rating.")
 
     # The caller locks the candidate across validation and write. A rerun
