@@ -150,9 +150,19 @@ def evidence_table(pages, name):
 
 def overlap(claim, excerpt, name):
     """Rank plausible passages, excluding the person's name and generic CV language."""
+    # A shared hosting domain or account handle is not evidence of shared work.
+    claim = re.sub(r"(?:https?://|www\.|[\w.-]+\.[a-zA-Z]{2,}/)\S+", "", claim).strip()
+    if not claim:
+        return 0
     generic = terms(
-        "this that with from work project built made designed developed created used using worked over into their about through other system software application"
+        "this that with from work project built made designed developed created used using worked over into their about through other system software application every github linkedin"
     )
+    # In a CV heading such as "Acme Ltd · Python, SQL", a matching stack
+    # alone says nothing about work for the named organization.
+    if " · " in claim:
+        heading = claim.split(" · ")[0]
+        if terms(heading) and not (terms(heading) - generic) & terms(excerpt):
+            return 0
     shared = (terms(claim) & terms(excerpt)) - terms(name or "") - generic
     # Short distinctive phrases and uncommon product names can be sufficient
     # for retrieval. The model still has to evaluate actual attribution.

@@ -141,3 +141,48 @@ def test_numbers_not_in_evidence_are_unconfirmed():
     verified, _, _ = check_draft(report, [page], claim, "Mira Quill")
     assert verified[claim]["status"] == "partially_supported"
     assert "All verified" not in verified[claim]["reason"]
+
+
+def test_shared_account_does_not_link_an_unrelated_repo_to_a_thesis():
+    claim = "Thesis on Moon Maps – github.com/illustrator/maps"
+    pages = [
+        {
+            "text": "Mira Quill wrote Moon Maps",
+            "url": "https://github.com/illustrator/maps",
+        },
+        {
+            "text": "Mira Quill GitHub illustrator / Weather",
+            "url": "https://github.com/illustrator/weather",
+        },
+    ]
+    report = Report(
+        summary="Untrusted",
+        findings=[
+            {
+                "claim": claim,
+                "reason": "Both projects proven",
+                "status": "supported",
+                "question": "",
+                "citations": [
+                    {
+                        "observation": i,
+                        "quote": p["text"],
+                        "identity_quote": "Mira Quill",
+                    }
+                    for i, p in enumerate(pages)
+                ],
+            }
+        ],
+    )
+    verified, _, issues = check_draft(report, pages, claim, "Mira Quill")
+    assert issues and verified[claim]["status"] == "partially_supported"
+    assert [c["url"] for c in verified[claim]["citations"]] == [pages[0]["url"]]
+    assert "Both projects" not in verified[claim]["reason"]
+
+
+def test_generic_technology_stack_does_not_prove_employment():
+    from app.ai.evidence import overlap
+
+    assert not overlap(
+        "Acme Ltd · Python, FastAPI", "Mira Quill used Python and FastAPI", "Mira Quill"
+    )

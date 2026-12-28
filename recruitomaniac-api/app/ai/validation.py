@@ -167,9 +167,7 @@ def checked_citations(finding, observations, name):
                 "Full name attribution could not be established from the quoted text."
             )
         if not overlap(finding.claim, quote, name):
-            raise AiUnusableAnswer(
-                "The cited text did not establish a specific connection to this claim."
-            )
+            continue
         citations.append(
             {
                 "url": source["url"],
@@ -178,6 +176,10 @@ def checked_citations(finding, observations, name):
                 "identity_url": attribution["url"] if attribution else source["url"],
                 "linked": bool(attribution),
             }
+        )
+    if finding.citations and not citations:
+        raise AiUnusableAnswer(
+            "The cited text did not establish a specific connection to this claim."
         )
     if (
         finding.status
@@ -235,6 +237,25 @@ def check_draft(report, observations, cv, name):
                 result["reason"] = (
                     "The cited work is related, but the excerpts do not establish all figures in the CV."
                 )
+            if len(citations) != len(finding.citations):
+                corrections.append(f"Finding {index}: unrelated passage removed.")
+                # Don't carry over an explanation based on discarded passages.
+                if finding.status in (
+                    "supported",
+                    "self_published",
+                    "partially_supported",
+                ):
+                    result["status"] = "partially_supported"
+                    result["reason"] = (
+                        "Some cited passages were unrelated. Review the remaining project evidence to confirm the scope of the contribution."
+                    )
+                else:
+                    result["status"] = "insufficient_evidence"
+                    result["citations"] = []
+                    result["reason"] = (
+                        "The sources could not substantiate this finding."
+                    )
+                result["question"] = ""
             verified[claim] = result
     if not verified and not corrections:
         corrections.append(
