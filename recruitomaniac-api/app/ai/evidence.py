@@ -112,7 +112,7 @@ def cv_claims(cv, priorities):
     for line in cv.splitlines():
         raw = line.strip()
         value = raw.lstrip("•-–\x7f ").strip()
-        if not value or "@" in value:
+        if not value or "@" in value or re.search(r"\d[\d ()+-]{7,}\d", value):
             continue
         if (
             claims
@@ -146,3 +146,25 @@ def evidence_table(pages, name):
                 }
             )
     return table
+
+
+def overlap(claim, excerpt, name):
+    """Rank plausible passages, excluding the person's name and generic CV language."""
+    generic = terms(
+        "this that with from work project built made designed developed created used using worked over into their about through other system software application"
+    )
+    shared = (terms(claim) & terms(excerpt)) - terms(name or "") - generic
+    # Short distinctive phrases and uncommon product names can be sufficient
+    # for retrieval. The model still has to evaluate actual attribution.
+    if len(shared) >= 2 or any(len(term) >= 8 for term in shared):
+        return len(shared)
+    if shared and len(terms(claim) - generic) <= 2:
+        return 1
+    if len(claim.strip()) >= 4 and claim.casefold() in excerpt.casefold():
+        return 1
+    return 0
+
+
+def relevant_ids(claim, table, name):
+    ranked = [(overlap(claim, row["text"], name), row["id"]) for row in table]
+    return [idx for score, idx in sorted(ranked, reverse=True) if score][:5]

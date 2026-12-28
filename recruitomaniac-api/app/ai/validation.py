@@ -10,20 +10,28 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.budget import note_validation
 from app.ai.client import AiUnusableAnswer, ask_ai, load_prompt
-from app.ai.evidence import cv_claims, evidence_table, inventory, planning_view, terms
+from app.ai.evidence import (
+    cv_claims,
+    evidence_table,
+    inventory,
+    overlap,
+    planning_view,
+    relevant_ids,
+    terms,
+)
 from app.ai.matching import professional_sources
 from app.ai.runtime import processing_model
 from app.research_activity import ACTION_LIMIT, SEARCH_LIMIT
 from app.validation_web import ResearchTools
 
-PLAN = load_prompt("validation_plan", 1)
+PLAN = load_prompt("validation_plan", 2)
 ACTION = load_prompt("validation_action", 2)
-REPORT = load_prompt("validation_report", 3)
+REPORT = load_prompt("validation_report", 4)
 LIMIT = ACTION_LIMIT
 
 
 class Plan(BaseModel):
-    priorities: list[str]
+    priorities: list[int]
     targets: list[int]
 
 
@@ -158,6 +166,10 @@ def checked_citations(finding, observations, name):
             raise AiUnusableAnswer(
                 "Full name attribution could not be established from the quoted text."
             )
+        if not overlap(finding.claim, quote, name):
+            raise AiUnusableAnswer(
+                "The cited text did not establish a specific connection to this claim."
+            )
         citations.append(
             {
                 "url": source["url"],
@@ -210,6 +222,19 @@ def check_draft(report, observations, cv, name):
                 for c in citations
             ):
                 result["status"] = "self_published"
+            # A work sample does not confirm unmentioned performance or scale.
+            quantities = set(re.findall(r"\b[0-9]{2,}\b", claim))
+            mentioned = set(
+                re.findall(r"\b[0-9]{2,}\b", " ".join(c["quote"] for c in citations))
+            )
+            if (
+                result["status"] in ("supported", "self_published")
+                and quantities - mentioned
+            ):
+                result["status"] = "partially_supported"
+                result["reason"] = (
+                    "The cited work is related, but the excerpts do not establish all figures in the CV."
+                )
             verified[claim] = result
     if not verified and not corrections:
         corrections.append(
@@ -240,7 +265,8 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             feature="candidate_validation",
             prompt=prompt,
             text=json.dumps(
-                data if schema is Assessment else inputs | data, ensure_ascii=False
+                data if schema in (Assessment, Plan) else inputs | data,
+                ensure_ascii=False,
             ),
             response_model=schema,
             max_output_tokens={Assessment: 4096, Plan: 1024, Action: 512}[schema],
@@ -255,19 +281,19 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
 
     def plan(state):
         progress("prioritizing")
+        claims = cv_claims(inputs["cv"], [])
+        data = {
+            "cv_targets": tools.initial,
+            "job": inputs.get("job_description", {}),
+            "claims": dict(enumerate(claims)),
+        }
         try:
-            proposal = ask(PLAN, Plan, {"cv_targets": tools.initial}).output
+            proposal = ask(PLAN, Plan, data).output
         except AiUnusableAnswer:
             proposal = Plan(priorities=[], targets=list(tools.initial))
-        cv = normalize(inputs["cv"])
         priorities = list(
             dict.fromkeys(
-                normalize(raw)
-                for raw in proposal.priorities
-                if 4 <= len(normalize(raw)) <= 220
-                and normalize(raw) in cv
-                and "@" not in raw
-                and not re.search(r"\d[\d ()+-]{7,}\d", raw)
+                claims[i] for i in proposal.priorities if 0 <= i < len(claims)
             )
         )[:8]
         tools.activity.plan = priorities
@@ -275,7 +301,13 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
         targets = list(
             dict.fromkeys(i for i in proposal.targets if i in tools.initial)
         )[:12]
-        return {"targets": targets}
+        # Pair selected project pages with any parent profile supplied in the CV.
+        for i, url in tools.initial.items():
+            if i not in targets and any(
+                tools.initial[t].startswith(url.rstrip("/") + "/") for t in targets
+            ):
+                targets.append(i)
+        return {"targets": targets[:15]}
 
     def decide(state):
         # Execute the model's ranked reads before spending more inference on discovery.
@@ -343,7 +375,12 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             "candidate": name,
             "role": inputs.get("job_description", {}).get("title"),
             "claims": [
-                {"id": i, "text": v, "priority": v in tools.activity.plan}
+                {
+                    "id": i,
+                    "text": v,
+                    "priority": v in tools.activity.plan,
+                    "possible_evidence_ids": relevant_ids(v, table, name),
+                }
                 for i, v in enumerate(claims)
             ],
             "evidence": table,

@@ -109,9 +109,7 @@ def test_match_queues_private_report_for_both_intakes(
     monkeypatch.setattr(ResearchTools, "visit", inspect)
     fake_ollama(
         local_ollama(
-            ollama_reply(
-                {"priorities": ["Project portfolio", "Invented"], "targets": [0, 0, 99]}
-            ),
+            ollama_reply({"priorities": [0, 0, 9999, -1], "targets": [0, 0, 99]}),
             ollama_reply({"tool": "finish", "target": 0, "query": ""}),
             ollama_reply(
                 {

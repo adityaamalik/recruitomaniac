@@ -100,3 +100,44 @@ def test_relevant_passage_beyond_old_cutoff_and_no_search_snippets():
     )
     assert len(pages) == 1
     assert "Moon Orchard" in next(iter(pages[0]["passages"].values()))
+
+
+def test_unrelated_dashboard_cannot_support_a_claim_about_annotators():
+    from app.ai.evidence import relevant_ids
+
+    claim = "Built a desktop app used by 200 RLHF annotators for performance feedback."
+    rows = [
+        {"id": 0, "text": "KPI dashboards served 50 global clients."},
+        {"id": 1, "text": "Desktop app with feedback for RLHF annotators."},
+    ]
+    assert relevant_ids(claim, rows, "Mira Quill") == [1]
+
+
+def test_numbers_not_in_evidence_are_unconfirmed():
+    claim = "Built Moon Maps for 250 clients"
+    page = {
+        "observation": 0,
+        "url": "https://books.example",
+        "text": "Mira Quill built Moon Maps.",
+    }
+    report = Report(
+        summary="Portfolio",
+        findings=[
+            {
+                "claim": claim,
+                "reason": "All verified",
+                "status": "supported",
+                "question": "",
+                "citations": [
+                    {
+                        "observation": 0,
+                        "quote": page["text"],
+                        "identity_quote": "Mira Quill",
+                    }
+                ],
+            }
+        ],
+    )
+    verified, _, _ = check_draft(report, [page], claim, "Mira Quill")
+    assert verified[claim]["status"] == "partially_supported"
+    assert "All verified" not in verified[claim]["reason"]

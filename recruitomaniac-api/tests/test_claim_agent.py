@@ -52,7 +52,7 @@ def selection(**changes):
 
 
 def run(monkeypatch, answers):
-    answers = [agent.Plan(priorities=[CV, "Moon Orchard"], targets=[]), *answers]
+    answers = [agent.Plan(priorities=[0, 1], targets=[]), *answers]
     web = Mock(initial={})
     web.activity.searches = 0
     web.visit.return_value = PAGE
@@ -73,7 +73,10 @@ def run(monkeypatch, answers):
     result = agent.investigate(
         None,
         None,
-        {"cv": CV, "profile": {"name": "Mira Quill", "projects": ["Moon Orchard"]}},
+        {
+            "cv": CV + "\nMoon Orchard",
+            "profile": {"name": "Mira Quill", "projects": ["Moon Orchard"]},
+        },
         web,
         events.append,
     )
