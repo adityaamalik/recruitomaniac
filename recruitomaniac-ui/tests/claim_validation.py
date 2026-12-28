@@ -16,6 +16,19 @@ def run():
             "status": "running",
             "stage": "read",
             "actions": ["search", "read"],
+            "action_limit": 30,
+            "search_limit": 10,
+            "searches": 2,
+            "plan": ["Moon Orchard"],
+            "events": [
+                {"tool": "search", "number": 0, "outcome": "3 results"},
+                {
+                    "tool": "read",
+                    "domain": "books.example",
+                    "number": 1,
+                    "outcome": "175 characters read",
+                },
+            ],
         }
         route.fulfill(status=204)
 
@@ -44,8 +57,12 @@ def run():
         page.route("**/demo/claim-validation/retry", retry)
         page.goto("http://localhost:3000/dashboard/candidates/demo")
         page.get_by_role("button", name="Validate claims").click()
-        expect(page.get_by_text("2 of 10 tool calls", exact=False)).to_be_visible()
+        expect(page.get_by_text("2 of 30 tool calls", exact=False)).to_be_visible()
         expect(page.get_by_text("1 · Web search")).to_be_visible()
+        expect(page.get_by_text("175 characters read")).to_be_visible()
+        expect(page.get_by_text("2 / 10")).to_be_visible()
+        page.get_by_text("Investigation plan", exact=False).click()
+        expect(page.get_by_text("Moon Orchard", exact=True)).to_be_visible()
         report["research"].update(
             status="done",
             report={
@@ -53,13 +70,15 @@ def run():
                 "findings": [
                     {
                         "claim": "I illustrated Moon Orchard.",
-                        "status": "supported",
+                        "status": "self_published",
                         "reason": "Publisher credit.",
                         "citations": [
                             {
                                 "url": "https://books.example/moon",
                                 "quote": "Moon Orchard",
                                 "identity_quote": "Mira Quill",
+                                "identity_url": "https://books.example/mira",
+                                "linked": True,
                             }
                         ],
                         "question": "How did you choose the palette?",
@@ -67,16 +86,21 @@ def run():
                 ],
             },
         )
-        expect(page.get_by_text("Supported", exact=True)).to_be_visible(timeout=9000)
+        expect(page.get_by_text("Self-published evidence", exact=True)).to_be_visible(
+            timeout=9000
+        )
         expect(page.get_by_text("How did you choose the palette?")).to_be_visible()
         expect(
             page.get_by_role("link", name="https://books.example/moon", exact=False)
         ).to_have_attribute("rel", "noopener noreferrer")
+        expect(
+            page.get_by_role("link", name="Linked profile", exact=False)
+        ).to_have_attribute("href", "https://books.example/mira")
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
         page.get_by_role("button", name="Validate again").click()
-        expect(page.get_by_text("2 of 10 tool calls", exact=False)).to_be_visible()
+        expect(page.get_by_text("2 of 30 tool calls", exact=False)).to_be_visible()
         report["research"].update(status="failed", error="Research interrupted.")
         expect(page.get_by_role("button", name="Retry validation")).to_be_visible(
             timeout=9000
