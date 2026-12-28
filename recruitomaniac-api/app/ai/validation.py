@@ -17,6 +17,7 @@ from app.ai.evidence import (
     overlap,
     planning_view,
     relevant_ids,
+    section_heading,
     terms,
 )
 from app.ai.matching import professional_sources
@@ -266,7 +267,11 @@ def check_draft(report, observations, cv, name):
 
 def partial_report(verified, uncertain):
     # The draft summary may repeat rejected claims. Build a safe one from counts.
-    findings = list((uncertain | verified).values())
+    findings = [
+        item
+        for item in (uncertain | verified).values()
+        if not section_heading(item["claim"])
+    ]
     if not findings:
         summary = "No proposed professional claim could be located verbatim in the CV. Review the original PDF."
     else:

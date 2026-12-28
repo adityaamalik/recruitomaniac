@@ -186,3 +186,14 @@ def test_generic_technology_stack_does_not_prove_employment():
     assert not overlap(
         "Acme Ltd · Python, FastAPI", "Mira Quill used Python and FastAPI", "Mira Quill"
     )
+
+
+def test_section_labels_are_not_claims_or_counted_as_unverified_work():
+    from app.ai.evidence import cv_claims
+    from app.ai.validation import partial_report
+
+    assert cv_claims("SUMMARY\nResearch on flight\nProjects:", []) == [
+        "Research on flight"
+    ]
+    result = partial_report({"SUMMARY": {"claim": "SUMMARY", "citations": []}}, {})
+    assert not result["findings"]

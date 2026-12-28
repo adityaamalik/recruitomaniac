@@ -105,6 +105,22 @@ def planning_view(history, keywords):
     return view
 
 
+def section_heading(value):
+    return value.strip().rstrip(":").casefold() in {
+        "summary",
+        "professional summary",
+        "experience",
+        "work experience",
+        "education",
+        "projects",
+        "skills",
+        "certifications",
+        "languages",
+        "references",
+        "contact",
+    }
+
+
 def cv_claims(cv, priorities):
     # Number exact CV passages before inference. Join wrapped bullet lines while
     # keeping separate headings and projects independently addressable.
@@ -112,7 +128,12 @@ def cv_claims(cv, priorities):
     for line in cv.splitlines():
         raw = line.strip()
         value = raw.lstrip("•-–\x7f ").strip()
-        if not value or "@" in value or re.search(r"\d[\d ()+-]{7,}\d", value):
+        if (
+            not value
+            or section_heading(value)
+            or "@" in value
+            or re.search(r"\d[\d ()+-]{7,}\d", value)
+        ):
             continue
         if (
             claims
