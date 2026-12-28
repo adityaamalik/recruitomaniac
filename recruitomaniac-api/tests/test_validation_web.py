@@ -96,7 +96,8 @@ def test_late_evidence_and_ranked_navigation(monkeypatch):
         document.update(
             url=url,
             html=True,
-            body=menu
+            body="<title>Mira Quill</title>"
+            + menu
             + "<article>"
             + "intro " * 1200
             + 'By Mira Quill<a href="/publications">Works</a></article>',
@@ -108,7 +109,8 @@ def test_late_evidence_and_ranked_navigation(monkeypatch):
         Mock(), [{"status": "working", "url": "https://work.example"}]
     )
     page = tools.visit("read", 0)
-    assert page["text"].find("Mira Quill") > 4500
+    assert page["text"].startswith("Mira Quill")
+    assert page["text"].rfind("Mira Quill") > 4500
     assert "https://work.example/publications" in page["targets"].values()
 
 

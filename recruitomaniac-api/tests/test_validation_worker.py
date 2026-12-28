@@ -109,7 +109,9 @@ def test_match_queues_private_report_for_both_intakes(
     monkeypatch.setattr(ResearchTools, "visit", inspect)
     fake_ollama(
         local_ollama(
-            ollama_reply({"tool": "read", "target": 0, "query": ""}),
+            ollama_reply(
+                {"priorities": ["Project portfolio", "Invented"], "targets": [0, 0, 99]}
+            ),
             ollama_reply({"tool": "finish", "target": 0, "query": ""}),
             ollama_reply(
                 {
@@ -136,6 +138,9 @@ def test_match_queues_private_report_for_both_intakes(
     assert claim_worker.process_one(fake_ai)
     done = client.get(url, headers=owner).json()["research"]
     assert done["status"] == "done"
+    assert done["plan"] == ["Project portfolio"]
+    assert done["actions"] == ["read"]
+    assert done["events"][0]["domain"] == "github.com"
     assert (
         done["report"]["findings"][0]["citations"][0]["url"]
         == "https://github.com/example"

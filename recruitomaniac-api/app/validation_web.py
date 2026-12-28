@@ -20,9 +20,13 @@ class Article(HTMLParser):
         self.hidden = False
         self.hrefs = []
         self.article = []
+        self.heading = []
+        self.in_heading = False
         self.inside = False
 
     def handle_starttag(self, tag, attrs):
+        if tag in ("title", "h1"):
+            self.in_heading = True
         if tag == "article":
             self.inside = True
         if tag == "a" and not self.hidden and (href := dict(attrs).get("href")):
@@ -31,6 +35,8 @@ class Article(HTMLParser):
             self.hidden = True
 
     def handle_endtag(self, tag):
+        if tag in ("title", "h1"):
+            self.in_heading = False
         if tag == "article":
             self.inside = False
         if tag in ("script", "style", "noscript", "svg", "template"):
@@ -39,6 +45,8 @@ class Article(HTMLParser):
     def handle_data(self, data):
         if not self.hidden:
             self.text.append(data)
+            if self.in_heading:
+                self.heading.append(data)
             if self.inside:
                 self.article.append(data)
 
@@ -175,7 +183,11 @@ class ResearchTools:
                     return {"error": "Unreadable HTML"}
                 # Prefer substantive article content to navigation chrome.
                 article = " ".join(parser.article)
-                text = article if len(article) > 500 else " ".join(parser.text)
+                text = (
+                    " ".join(parser.heading + [article])
+                    if len(article) > 500
+                    else " ".join(parser.text)
+                )
                 hrefs = parser.hrefs
             targets = self.navigation(document["url"], hrefs)
         text = " ".join(text.split())[:50000]

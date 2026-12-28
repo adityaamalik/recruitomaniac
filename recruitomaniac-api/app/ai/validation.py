@@ -16,9 +16,15 @@ from app.ai.runtime import processing_model
 from app.research_activity import ACTION_LIMIT, SEARCH_LIMIT
 from app.validation_web import ResearchTools
 
-ACTION = load_prompt("validation_action", 1)
+PLAN = load_prompt("validation_plan", 1)
+ACTION = load_prompt("validation_action", 2)
 REPORT = load_prompt("validation_report", 2)
 LIMIT = ACTION_LIMIT
+
+
+class Plan(BaseModel):
+    priorities: list[str]
+    targets: list[int]
 
 
 class Action(BaseModel):
@@ -57,6 +63,7 @@ class Report(BaseModel):
 
 class State(TypedDict, total=False):
     observations: list[dict]
+    targets: list[int]
     action: Action
     report: dict
 
@@ -188,7 +195,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             prompt=prompt,
             text=json.dumps(inputs | data, ensure_ascii=False),
             response_model=schema,
-            max_output_tokens=4096 if schema is Report else 512,
+            max_output_tokens={Report: 4096, Plan: 1024, Action: 512}[schema],
             company_id=company_id,
             step=prompt.name,
         )
@@ -198,10 +205,41 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
     )
     tools.keywords = keywords
 
+    def plan(state):
+        progress("prioritizing")
+        try:
+            proposal = ask(PLAN, Plan, {"cv_targets": tools.initial}).output
+        except AiUnusableAnswer:
+            proposal = Plan(priorities=[], targets=list(tools.initial))
+        cv = normalize(inputs["cv"])
+        priorities = list(
+            dict.fromkeys(
+                normalize(raw)
+                for raw in proposal.priorities
+                if 4 <= len(normalize(raw)) <= 220
+                and normalize(raw) in cv
+                and "@" not in raw
+                and not re.search(r"\d[\d ()+-]{7,}\d", raw)
+            )
+        )[:8]
+        tools.activity.plan = priorities
+        keywords.update(terms(" ".join(priorities)))
+        targets = list(
+            dict.fromkeys(i for i in proposal.targets if i in tools.initial)
+        )[:12]
+        return {"targets": targets}
+
     def decide(state):
+        # Execute the model's ranked reads before spending more inference on discovery.
+        if state["targets"]:
+            return {
+                "action": Action(tool="read", target=state["targets"][0], query=""),
+                "targets": state["targets"][1:],
+            }
         progress("planning")
         data = {
             "cv_targets": tools.initial,
+            "priorities": tools.activity.plan,
             "observations": planning_view(state["observations"], keywords),
             "remaining": LIMIT - len(state["observations"]),
             "searches_remaining": max(0, SEARCH_LIMIT - tools.activity.searches),
@@ -250,6 +288,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
     def summarize(state):
         progress("reporting")
         data = {
+            "priorities": tools.activity.plan,
             "sources": inventory(
                 state["observations"], inputs["profile"].get("name"), keywords
             ),
@@ -296,14 +335,20 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
 
     def next_step(state):
         history = state["observations"]
-        stalled = len(history) >= 3 and all("error" in item for item in history[-3:])
+        stalled = (
+            not state["targets"]
+            and len(history) >= 3
+            and all("error" in item for item in history[-3:])
+        )
         return "summarize" if stalled or len(history) >= LIMIT else "decide"
 
     graph = StateGraph(State)
     graph.add_node("decide", decide)
     graph.add_node("act", act)
     graph.add_node("summarize", summarize)
-    graph.add_edge(START, "decide")
+    graph.add_node("plan", plan)
+    graph.add_edge(START, "plan")
+    graph.add_edge("plan", "decide")
     graph.add_conditional_edges(
         "decide", lambda s: "summarize" if s["action"].tool == "finish" else "act"
     )

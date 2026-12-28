@@ -39,6 +39,7 @@ def test_unverified_citations_are_rejected(changes):
 
 
 def run(monkeypatch, answers):
+    answers = [agent.Plan(priorities=[CV], targets=[]), *answers]
     web = Mock(initial={})
     web.activity.searches = 0
     web.visit.return_value = PAGE
@@ -81,7 +82,15 @@ def test_search_then_read_and_correct_a_misattributed_citation(monkeypatch):
             report(citations=[REF | {"observation": 1}]),
         ],
     )
-    assert events == ["planning", "search", "planning", "read", "planning", "reporting"]
+    assert events == [
+        "prioritizing",
+        "planning",
+        "search",
+        "planning",
+        "read",
+        "planning",
+        "reporting",
+    ]
     web.visit.assert_called_once_with("read", 0)
     assert result["findings"][0]["citations"][0]["url"] == PAGE["url"]
 

@@ -66,15 +66,15 @@ def test_attribution_across_professions(role, profile, work, claim, source, expe
     report = Report(
         summary=role,
         findings=[
-            dict(
-                claim=claim,
-                status="supported",
-                reason="Work credited",
-                question="",
-                citations=[
-                    dict(observation=1, quote="p0", identity_quote="Mira Quill")
+            {
+                "claim": claim,
+                "status": "supported",
+                "reason": "Work credited",
+                "question": "",
+                "citations": [
+                    {"observation": 1, "quote": "p0", "identity_quote": "Mira Quill"}
                 ],
-            )
+            }
         ],
     )
     verified, uncertain, _ = check_draft(report, history, claim, "Mira Quill")
