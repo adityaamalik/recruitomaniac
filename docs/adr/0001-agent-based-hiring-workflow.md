@@ -1,6 +1,6 @@
 # Agent-based hiring workflow
 
-**Status** — Accepted target architecture. The recruiter dashboard uses the requirements agent to turn a brief into a draft, with one optional round of questions. The opt-in CV analysis agent, post-match link validation and recruiter-initiated prospect discovery are implemented.
+**Status** — Accepted target architecture. The recruiter dashboard uses the requirements agent to turn a brief into a draft, with one optional round of questions. The opt-in CV analysis agent, post-match link and claim validation and recruiter-initiated prospect discovery are implemented.
 
 By default, the Python backend runs a fixed sequence of model calls for CV profiling and matching. In the target design, specialist agents can choose among tools for a particular task. The workflow records progress, routes results between agents, and pauses for hiring decisions. The model strategy remains Qwen via Ollama locally and Gemini in the hosted app.
 
@@ -24,7 +24,8 @@ flowchart TD
     direct --> apply
     apply --> cv["CV analysis agent builds a profile with page references"]
     cv --> match["Matching assistant assesses each requirement"]
-    match --> links["Validation agent checks public web links in the CV"]
+    match --> links["Check public web links in the CV"]
+    links --> research["Validation agent investigates professional claims"]
     match --> review["Recruiter reviews profile, evidence and match"]
     links -.->|"Findings appear as available"| review
     review --> shortlist{"Hiring manager decision"}
@@ -47,7 +48,7 @@ flowchart TD
 | Requirements | Read the role brief, ask clarifying questions, and draft the job description and requirements for recruiter approval. |
 | Sourcing | Search the web, choose public pages to read, and record cited work against a published opening. Initial email outreach is planned. |
 | CV analysis | Read extracted PDF text by page, revisit ambiguous passages, and validate a structured profile with evidence references. |
-| Validation | After a successful job match, collect web links from the original PDF and check their availability. Record source pages and HTTP or DNS outcomes. The recruiter sees a separate report and owns the hiring decision. |
+| Validation | After a successful job match, collect web links from the original PDF and check their availability. Record source pages and HTTP or DNS outcomes. Investigate professional claims against public evidence and cite the sources. The recruiter sees a separate report and owns the hiring decision. |
 | Matching | Read the complete JD and stored profile. The model estimates fit and explains required and optional qualifications. Python checks quote sources and score bounds. |
 | Scheduling | Read availability, propose slots, recheck availability, and confirm a booking for the correct interview round. |
 | Communication | Send availability requests and confirmations, draft offers using approved terms, and send an offer after approval. |
@@ -57,7 +58,9 @@ flowchart TD
 
 The workflow owns stage transitions and records agent actions, tool outcomes, and pending approvals so the recruiter can see what has completed and what is waiting. The hiring manager owns shortlisting, additional rounds, and the decision to prepare an offer. Automatic sourcing outreach grants permission to invite someone to apply. Offer approval remains a separate human decision.
 
-The validation stage uses a deterministic LangGraph workflow for extraction and HTTP checks. It needs no model call. New matches queue automatically and recruiters can request a check on older matches. The worker checks public HTTP and HTTPS destinations on standard ports, including redirects. Missing pages or domains are marked broken. A destination outside the public-address or standard-port policy is marked skipped. Restricted responses, timeouts, redirect loops and other inconclusive responses are marked unverified. A single 12-second deadline covers DNS and every request for one link. Email addresses are ignored.
+The first validation step uses a deterministic LangGraph workflow for extraction and HTTP checks. It needs no model call. New matches queue automatically and recruiters can request a check on older matches. The worker checks public HTTP and HTTPS destinations on standard ports, including redirects. Missing pages or domains are marked broken. A destination outside the public-address or standard-port policy is marked skipped. Restricted responses, timeouts, redirect loops and other inconclusive responses are marked unverified. A single 12-second deadline covers DNS and every request for one link. Email addresses are ignored.
+
+A second worker runs a LangGraph research loop. The model chooses public search, text reading, browser navigation, link checks or early completion. Python limits it to ten actions, restricts navigation to observed links, and verifies claim and quotation provenance. Search results are leads only. The worker records tool names and stores the cited report alongside private link checks. Missing evidence is inconclusive. The human reviewer assesses identity, context and conclusions. No score or application status changes.
 
 The CV analysis pilot uses LangGraph inside the existing profile worker. The agent can inspect a page, search the current document, and submit for extraction. It records the tool outcome and page numbers in the application’s AI history. Queries, excerpts and graph state stay out of that history.
 

@@ -14,6 +14,7 @@ From inside the `recruitomaniac-api` folder:
 cp -n .env.example .env      # create your settings file (first time only), then fill it in
 uv sync                      # install the packages (first time, and after packages change)
 uv run alembic upgrade head  # create or update the database tables
+uv run playwright install chromium --only-shell  # install the validation browser
 uv run fastapi dev           # start the server (it finds app/main.py by itself)
 ```
 
@@ -25,6 +26,14 @@ Then open:
 The server restarts by itself when you save a file. Press `Ctrl + C` to stop it.
 
 `DATABASE_URL` and `SECRET_KEY` must be set in `.env`, or the server stops with `Field required`.
+
+## Validate professional claims
+
+After a successful match the background workers check public links and then research professional evidence. On the candidate page, open **Professional evidence**. For an older matched application, select **Validate claims**. A new search can use Tavily quota. Link checks, evidence and hiring decisions remain separate.
+
+- Use fictional CVs for the demo. Local mode uses Ollama for inference. Public websites still receive requests, and Tavily may receive professional terms and the candidate's name. Hosted inference sends the CV text, profile, job and observations to Gemini. The worker uses the existing company model budget. Search quota is separate.
+- Run the migration before starting this version. Set up Chromium on the worker host, including its OS dependencies. If Chromium is unavailable, the agent can still choose the text reader. The browser only sees a bounded snapshot with JavaScript and network access disabled. Login walls, script-only sites, aliases and unlisted work may leave evidence inconclusive.
+- The model can use up to ten research tools per run. A worker interruption leaves the report eligible to be marked failed after a 30-minute lease. Retry from candidate details. Review attribution and sources yourself. Matching names and verbatim text alone cannot establish identity or authorship.
 
 ## Logins
 
