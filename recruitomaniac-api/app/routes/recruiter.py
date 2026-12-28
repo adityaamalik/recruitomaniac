@@ -16,6 +16,12 @@ from app.ai.job_description import (
     JobDescription,
     generate_job_description,
 )
+from app.ai.requirements import (
+    NeedsClarification,
+    RequirementsDraft,
+    RequirementsRequest,
+    run_requirements,
+)
 from app.cv_uploads import UploadedCandidate, save_uploads
 from app.database import DbSession
 from app.models import AiCall, Candidate, Job, Opening
@@ -169,6 +175,15 @@ def generate(
             ai, model, body.brief, company_id=user.company_id
         )
     return GeneratedJobDescription(ai_call_id=answer.call_id, description=answer.output)
+
+
+@router.post("/requirements/draft")
+def requirements_draft(
+    body: RequirementsRequest, user: LoggedInUser, ai: AiClientsDep
+) -> NeedsClarification | RequirementsDraft:
+    """Review a brief, or finish a previous round with answers (an empty list skips)."""
+    with account_for():
+        return run_requirements(body, ai, user.company_id)
 
 
 # POST /recruiter/jobs saves a job for the user's company.

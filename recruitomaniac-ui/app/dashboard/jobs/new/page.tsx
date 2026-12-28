@@ -13,8 +13,8 @@ export default function NewJobPage() {
       <header className={`${panelClass} mt-4`}>
         <h1 className="text-2xl font-semibold tracking-tight">New job</h1>
         <p className="mt-2 text-sm leading-6 text-(--body)">
-          Describe the role in a few sentences. The AI writes a full job
-          description that you can check, save and copy.
+          Describe the work and the skills it takes. If the role needs clarification,
+          you can answer a few questions or skip straight to a draft.
         </p>
       </header>
 

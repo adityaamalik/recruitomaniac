@@ -93,6 +93,18 @@ With Qwen 3.5 on a Mac, a job description takes about 7 to 15 seconds (a few mor
 
 The tests never call the real Gemini or your Ollama: they use fake ones (see `tests/helpers.py`).
 
+### Requirements agent
+
+Open **New job** on the recruiter dashboard to draft a JD. For an ambiguous brief, the recruiter can answer any subset of the questions or select **Skip and draft**. To try the same flow in the API docs, use the authenticated `POST /recruiter/requirements/draft` endpoint and send the original brief on each call.
+
+| Request | Result |
+|---|---|
+| `{"brief": "..."}` | Returns `status: "draft"` with the JD, or `status: "needs_clarification"` with one to three questions. |
+| `{"brief": "...", "answers": [{"question": "...", "answer": "..."}]}` | Drafts using the supplied answers. Send only the questions the recruiter answered. |
+| `{"brief": "...", "answers": []}` | Skips clarification and drafts from the original brief. |
+
+A draft includes `description` and the generation's `ai_call_id` for the existing save flow. The agent uses `LOCAL_AI_MODEL` in local mode and `GEMINI_MODEL` in hosted mode. Each HTTP request has its own AI usage operation. Clients hold the brief and questions between requests.
+
 ### The AI harness
 
 Every AI feature calls a model through `ask_ai()` in [`app/ai/client.py`](app/ai/client.py), never directly. Each provider has a small file in [`app/ai/providers/`](app/ai/providers/) (`gemini.py`, `ollama.py`) with the same `ask()` function, so the harness treats them the same way. It:
