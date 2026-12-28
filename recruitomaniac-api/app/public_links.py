@@ -1,4 +1,4 @@
-"""Observe the HTTP response for a public CV link without loading its content."""
+"""Observe the HTTP response for a public CV link and optionally read a bounded document."""
 
 import asyncio
 from ipaddress import ip_address, ip_network
@@ -54,7 +54,9 @@ async def public_addresses(host: str) -> list[str]:
     return [str(ip) for ip in sorted(addresses, key=lambda a: a.version)]
 
 
-async def fetch_status(url: httpx.URL, address: str) -> tuple[int, str | None]:
+async def fetch_status(
+    url: httpx.URL, address: str, *, document: dict | None = None
+) -> tuple[int, str | None]:
     host = url.raw_host.decode("ascii")
     # Pin the TCP connection to the vetted IP, preserving the original TLS and HTTP host.
     # A fresh client per hop also keeps cookies and connections out of subsequent hops.
@@ -67,15 +69,35 @@ async def fetch_status(url: httpx.URL, address: str) -> tuple[int, str | None]:
             url.copy_with(host=address),
             headers={
                 "Host": f"[{host}]" if ":" in host else host,
+                "Accept-Encoding": "identity",
                 "User-Agent": "Recruitomaniac-LinkCheck/1.0",
             },
             extensions={"sni_hostname": host},
         ) as response,
     ):
+        if document is not None and response.status_code == 200:
+            mime = (
+                response.headers.get("content-type", "").split(";")[0].strip().lower()
+            )
+            if (
+                mime in ("text/html", "text/plain")
+                and response.headers.get("content-encoding", "identity") == "identity"
+            ):
+                # Never decompress untrusted input or buffer an unlimited response.
+                body = bytearray()
+                async for part in response.aiter_raw(16384):
+                    body.extend(part)
+                    if len(body) >= 768_000:
+                        break
+                document.update(
+                    url=str(url),
+                    html=mime == "text/html",
+                    body=body.decode("utf-8", "replace"),
+                )
         return response.status_code, response.headers.get("Location")
 
 
-async def observe(raw: str) -> dict:
+async def observe(raw: str, **options) -> dict:
     url = httpx.URL(raw)
     seen = set()
     for _ in range(MAX_REDIRECTS + 1):
@@ -89,7 +111,7 @@ async def observe(raw: str) -> dict:
         addresses = await public_addresses(url.raw_host.decode("ascii"))
         for index, address in enumerate(addresses):
             try:
-                code, location = await fetch_status(url, address)
+                code, location = await fetch_status(url, address, **options)
                 break
             except (httpx.ConnectTimeout, httpx.ConnectError):
                 if index + 1 == len(addresses):
@@ -107,11 +129,11 @@ async def observe(raw: str) -> dict:
     return {"status": "unverified", "detail": "Redirect limit reached"}
 
 
-async def bounded_check(raw: str) -> dict:
+async def bounded_check(raw: str, **options) -> dict:
     try:
         # One cancellation deadline covers DNS, every address, redirects and partial headers.
         async with asyncio.timeout(LINK_TIMEOUT):
-            return await observe(raw)
+            return await observe(raw, **options)
     except TimeoutError:
         return {"status": "unverified", "detail": "Check timed out"}
     except ExcludedDestination:

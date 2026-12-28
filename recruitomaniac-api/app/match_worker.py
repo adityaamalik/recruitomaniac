@@ -79,6 +79,8 @@ def process_one(clients: AiClients) -> bool:
         # Another match for the same immutable CV can reuse its link report.
         if saved and values.get("match_status") == "done":
             db.execute(
-                insert(CvLinkCheck).values(candidate_id=saved).on_conflict_do_nothing()
+                insert(CvLinkCheck)
+                .values(candidate_id=saved, research={"status": "pending"})
+                .on_conflict_do_nothing()
             )
     return True

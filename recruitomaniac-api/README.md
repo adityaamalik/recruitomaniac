@@ -14,6 +14,7 @@ From inside the `recruitomaniac-api` folder:
 cp -n .env.example .env      # create your settings file (first time only), then fill it in
 uv sync                      # install the packages (first time, and after packages change)
 uv run alembic upgrade head  # create or update the database tables
+uv run playwright install chromium --only-shell  # install the validation browser
 uv run fastapi dev           # start the server (it finds app/main.py by itself)
 ```
 
@@ -25,6 +26,20 @@ Then open:
 The server restarts by itself when you save a file. Press `Ctrl + C` to stop it.
 
 `DATABASE_URL` and `SECRET_KEY` must be set in `.env`, or the server stops with `Field required`.
+
+## Validate professional claims
+
+After a successful match the background workers check public links and then research professional evidence. On the candidate page, open **Professional evidence**. For an older matched application, select **Validate claims**. A new search can use Tavily quota. Link checks, evidence and hiring decisions remain separate.
+
+- Use fictional CVs for the demo. Local mode uses Ollama for inference. Public websites still receive requests, and Tavily may receive professional terms and the candidate's name. Hosted inference sends the CV text, profile, job and observations to Gemini. The worker uses the existing company model budget. Search quota is separate.
+- Run the migration before starting this version. Set up Chromium on the worker host, including its OS dependencies. If Chromium is unavailable, the agent can still choose the text reader. The browser only sees a bounded snapshot with JavaScript and network access disabled. Login walls, script-only sites, aliases and unlisted work may leave evidence inconclusive.
+- The graph allows up to 30 actions per investigation and stops early on completion or repeated errors. Tavily has a separate hard limit of 10 search requests per stored CV, including retries. The worker reserves a slot before each request, including requests that time out. Legacy reports can only count search attempts in their last saved action list. Uploading another copy creates a new application with a separate counter. A worker interruption leaves the report eligible to be marked failed after a 30-minute lease. Retry from candidate details. Review attribution and sources yourself. Matching names and verbatim text alone cannot establish identity or authorship.
+
+The investigation plan lists exact CV phrases. Source activity shows destination domains, target IDs and tool outcomes. The agent can use search titles and excerpts to select pages, but citations require a direct read. Source text stays in memory during the investigation. The saved report contains selected quotes, source URLs and any linked profile used for attribution.
+
+The evidence tests in `tests/test_evidence.py` cover fictional professional scenarios and lookalike accounts with deterministic fixtures. Run `uv run pytest tests/test_evidence.py tests/test_claim_agent.py tests/test_validation_web.py` for focused checks. No external API key is required for these tests. Run `uv run python -m evaluations.run_validation` to exercise local Qwen on three fictional CVs with fixed web pages, including a different author with a similar claim. The smoke check measures whether a citation was returned when expected. Review evidence quality separately.
+
+The agent ranks professional claims by ID, reads priority links, and uses a separate inventory of passages for reporting. Words shared only by a URL, a name or an unrelated technology stack are weak evidence. The relevance filter is conservative and may miss paraphrases. Self-published work can show a project exists without proving sole authorship or business outcomes. Review private details directly with the applicant. If a hosted worker and a development worker share a database, either can claim a link health task. Run both at the same revision or use isolated demo databases for consistent results.
 
 ## Logins
 

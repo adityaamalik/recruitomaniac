@@ -63,7 +63,12 @@ def extract_links(pdf: bytes) -> list[dict]:
             for match in recognizer.match(page.extract_text()) or []:
                 if match.schema in ("http:", "https:"):
                     add(match.url, number)
-                elif match.schema == "":
+                elif match.schema == "" and match.raw.casefold() not in {
+                    "m.sc",
+                    "b.tech",
+                    "b.sc",
+                    "m.tech",
+                }:
                     add("https://" + match.raw, number)
                 elif match.schema == "//":
                     add("https:" + match.raw, number)

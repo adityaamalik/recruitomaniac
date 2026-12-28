@@ -14,6 +14,7 @@ from app.database import DbSession
 from app.match_worker import match_inputs
 from app.models import Candidate, CvLinkCheck
 from app.processing import processing_status
+from app.research_activity import requeue
 
 router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
 
@@ -126,6 +127,7 @@ def link_validation(
     return {
         "status": run.status,
         "links": run.links or [],
+        "research": run.research,
         "checked_at": run.checked_at,
     }
 
@@ -141,4 +143,18 @@ def queue_link_validation(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSes
     elif run.status != "pending":
         run.status, run.links, run.checked_at = "pending", None, None
         run.attempts, run.claim_until = 0, None
+    db.commit()
+
+
+@router.post("/{candidate_id}/claim-validation/retry", status_code=204)
+def queue_research(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession):
+    candidate = company_candidate(candidate_id, user, db, lock=True)
+    if candidate.match_result is None:
+        raise HTTPException(409, "Complete the job match before investigating claims.")
+    run = db.get(CvLinkCheck, candidate_id, with_for_update=True)
+    if run is None:
+        db.add(CvLinkCheck(candidate_id=candidate_id, research={"status": "pending"}))
+    elif not run.research or run.research["status"] not in ("pending", "running"):
+        run.research = requeue(run.research)
+        run.research_until = None
     db.commit()

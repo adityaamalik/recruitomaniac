@@ -5,7 +5,14 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app import cv_storage, match_worker, profile_worker, retention, validation_worker
+from app import (
+    claim_worker,
+    cv_storage,
+    match_worker,
+    profile_worker,
+    retention,
+    validation_worker,
+)
 from app.database import engine
 from app.models import Candidate, CvLinkCheck
 from tests.helpers import client, local_ollama, log_in, ollama_reply
@@ -40,6 +47,7 @@ def test_match_queues_private_report_for_both_intakes(
     assert client.get(url, headers=owner).json()["status"] == "waiting_for_match"
     assert client.post(url + "/retry", headers=owner).status_code == 409
     assert not validation_worker.process_one()
+    assert not claim_worker.process_one(fake_ai)
     from tests.helpers import missing_match
 
     findings = missing_match(job["description"])
@@ -80,6 +88,69 @@ def test_match_queues_private_report_for_both_intakes(
         ("broken", [2]),
     ]
     assert client.get(base + "/match", headers=owner).json() == before
+
+    retry = base + "/claim-validation/retry"
+    assert client.post(retry, headers=foreign).status_code == 404
+    assert report["research"]["status"] == "pending"
+    from app.validation_web import ResearchTools
+
+    def inspect(tools, tool, target):
+        assert tool == "read" and target == 0
+        live = client.get(url, headers=owner).json()["research"]
+        assert live["stage"] == "read" and live["actions"] == ["read"]
+        assert live["searches"] == 0 and live["search_limit"] == 10
+        assert client.post(retry, headers=owner).status_code == 204
+        assert not claim_worker.process_one(fake_ai)
+        return {
+            "text": "Alex Example project portfolio",
+            "url": "https://github.com/example",
+        }
+
+    monkeypatch.setattr(ResearchTools, "visit", inspect)
+    fake_ollama(
+        local_ollama(
+            ollama_reply({"priorities": [0, 0, 9999, -1], "targets": [0, 0, 99]}),
+            ollama_reply({"tool": "finish", "target": 0, "query": ""}),
+            ollama_reply(
+                {
+                    "summary": "Portfolio available.",
+                    "findings": [
+                        {
+                            "claim_id": 0,
+                            "status": "supported",
+                            "reason": "The site identifies the author.",
+                            "evidence_ids": [0],
+                            "question": "",
+                        }
+                    ],
+                }
+            ),
+        )
+    )
+    assert claim_worker.process_one(fake_ai)
+    done = client.get(url, headers=owner).json()["research"]
+    assert done["status"] == "done"
+    assert done["plan"] == ["Project portfolio"]
+    assert done["actions"] == ["read"]
+    assert done["events"][0]["domain"] == "github.com"
+    assert (
+        done["report"]["findings"][0]["citations"][0]["url"]
+        == "https://github.com/example"
+    )
+    assert not claim_worker.process_one(fake_ai)
+    assert client.get(base + "/match", headers=owner).json() == before
+
+    assert client.post(retry, headers=owner).status_code == 204
+    from app.ai.client import AiBudgetExceeded
+
+    def over_budget(*args):
+        raise AiBudgetExceeded("private")
+
+    monkeypatch.setattr(claim_worker, "investigate", over_budget)
+    assert claim_worker.process_one(fake_ai)
+    failed = client.get(url, headers=owner).json()
+    assert failed["status"] == "done" and failed["research"]["status"] == "failed"
+    assert "private" not in failed["research"]["error"]
 
     # A legacy matched CV can also be explicitly queued without a backfill.
     with Session(engine) as db, db.begin():

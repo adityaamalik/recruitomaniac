@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import match_worker, retention, validation_worker
+from app import claim_worker, match_worker, retention, validation_worker
 from app.ai.budget import account_for
 from app.ai.candidate_profile import build_profile
 from app.ai.client import AiBudgetExceeded, AiClients, AiError, get_ai_clients
@@ -139,11 +139,14 @@ def run(stop: Event, clients: AiClients):
     # a candidate's websites must never delay another candidate's profile or match.
     validation = Thread(target=validation_worker.run, args=(stop,), daemon=True)
     validation.start()
+    research = Thread(target=claim_worker.run, args=(stop, clients), daemon=True)
+    research.start()
     try:
         run_profiles(stop, clients)
     finally:
         stop.set()
         validation.join(timeout=1)
+        research.join(timeout=1)
 
 
 @asynccontextmanager
