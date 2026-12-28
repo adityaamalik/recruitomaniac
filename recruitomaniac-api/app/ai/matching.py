@@ -7,9 +7,11 @@ import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic_core import from_json
 
 from app.ai.budget import note_validation
 from app.ai.client import AiClients, AiUnusableAnswer, ask_ai, load_prompt
+from app.ai.live_match import track_match
 from app.ai.runtime import processing_model
 
 PROMPT = load_prompt("candidate_match", version=3)
@@ -59,6 +61,11 @@ def compare(
     # context cache. Short descriptions may fall below the provider's threshold.
     model = model or processing_model()
 
+    def progress(call_id):
+        job = payload["job_description"]
+        total = len(job.get("requirements", [])) + len(job.get("nice_to_have", []))
+        return track_match(call_id, total, lambda text: preview_items(text, payload))
+
     def assess(inputs, step):
         answer = ask_ai(
             clients,
@@ -69,6 +76,7 @@ def compare(
             response_model=Assessment,
             max_output_tokens=8192,
             thinking=True,
+            progress=progress,
             company_id=company_id,
             step=step,
         )
@@ -109,17 +117,20 @@ def professional_sources(profile: dict):
                 yield f"work_history[{i}].{field}", job[field]
 
 
-def validated_report(assessment: Assessment, payload: dict) -> dict:
+def finding_verifier(payload: dict):
     job = payload["job_description"]
     sources = [
         (path, " ".join(text.casefold().split()))
         for path, text in professional_sources(payload["candidate_profile"])
     ]
 
-    def verify(field: str, findings: list[Finding]) -> list[dict]:
+    def verify(field: str, findings: list[Finding], *, preview=False) -> list[dict]:
         requirements = job.get(field, [])
         ordered = sorted(findings, key=lambda finding: finding.requirement_index)
-        if [f.requirement_index for f in ordered] != list(range(len(requirements))):
+        expected = len(ordered) if preview else len(requirements)
+        if expected > len(requirements) or [
+            f.requirement_index for f in ordered
+        ] != list(range(expected)):
             raise AiUnusableAnswer(
                 f"Return one finding per {field} entry using indices 0 through {len(requirements) - 1}."
                 if requirements
@@ -159,6 +170,38 @@ def validated_report(assessment: Assessment, payload: dict) -> dict:
             )
         return points
 
+    return verify
+
+
+def preview_items(text: str, payload: dict) -> list[dict]:
+    """Only show a contiguous prefix of findings that pass final citation checks."""
+    verify = finding_verifier(payload)
+    items = []
+    try:
+        # A provider chunk can include the beginning of the next finding.
+        data = from_json(text[: text.rindex("}") + 1], allow_partial=True)
+        if not isinstance(data, dict):
+            return []
+        for key, field in (
+            ("findings", "requirements"),
+            ("nice_to_have", "nice_to_have"),
+        ):
+            raw = data.get(key, [])
+            if not isinstance(raw, list):
+                break
+            findings = [Finding.model_validate(item) for item in raw]
+            for point in verify(field, findings, preview=True):
+                items.append(
+                    {key: point[key] for key in ("requirement", "status", "reason")}
+                )
+    except (ValueError, AiUnusableAnswer):
+        # The complete response alone determines whether a repair is needed.
+        pass
+    return items
+
+
+def validated_report(assessment: Assessment, payload: dict) -> dict:
+    verify = finding_verifier(payload)
     return {
         "score": assessment.score,
         "summary": assessment.summary,

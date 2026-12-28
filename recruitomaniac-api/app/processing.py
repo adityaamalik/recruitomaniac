@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.live_match import snapshot
 from app.models import AiCall, Candidate
 
 PROFILE_LEASE = timedelta(hours=1)
@@ -46,6 +47,20 @@ def processing_status(db: Session, candidate: Candidate) -> dict:
     )
     if updated is None and lease and not candidate.budget_paused_at_step:
         updated = lease - duration
+    live = None
+    if not reading and state == "pending" and call and lease and lease > now:
+        current = snapshot(call.id)
+        if current:
+            updated = current["updated"]
+        live = {
+            "model": call.model.split("@")[0],
+            "attempt": call.attempt,
+            "repair": call.step == "repair match",
+            "started_at": call.created_at,
+            **(
+                current or {"stage": "processing" if not call.succeeded else "checking"}
+            ),
+        }
     delayed = state == "pending" and bool(updated and now - updated > PROGRESS_SILENCE)
     completed = 1 if reading else 3
     if reading and call:
@@ -107,6 +122,7 @@ def processing_status(db: Session, candidate: Candidate) -> dict:
 
     return {
         "phase": phase,
+        "live_match": live if phase == "matching" else None,
         "completed_steps": completed,
         "message": message,
         "delayed": delayed,
