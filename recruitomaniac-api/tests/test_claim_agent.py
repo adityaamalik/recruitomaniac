@@ -51,7 +51,7 @@ def selection(**changes):
     )
 
 
-def run(monkeypatch, answers):
+def run(monkeypatch, answers, *, cv=CV):
     answers = [agent.Plan(priorities=[0, 1], targets=[]), *answers]
     web = Mock(initial={})
     web.activity.searches = 0
@@ -74,7 +74,7 @@ def run(monkeypatch, answers):
         None,
         None,
         {
-            "cv": CV + "\nMoon Orchard",
+            "cv": cv + "\nMoon Orchard",
             "profile": {"name": "Mira Quill", "projects": ["Moon Orchard"]},
         },
         web,
@@ -202,3 +202,18 @@ def test_truncated_action_cannot_discard_research_or_execute_partial_input(
     web.visit.assert_called_once_with("read", 0)
     assert events[-1] == "reporting"
     assert result["findings"][0]["citations"][0]["url"] == PAGE["url"]
+
+
+def test_unconfirmed_numbers_cannot_survive_in_summary_or_question(monkeypatch):
+    draft = selection(question="How did you illustrate 250 copies?")
+    draft.summary = "All 250 copies were verified."
+    result, _, _ = run(
+        monkeypatch,
+        [action("read"), action("finish"), draft],
+        cv="Mira Quill illustrated 250 copies of Moon Orchard.",
+    )
+    (item,) = result["findings"]
+    assert item["status"] == "partially_supported"
+    assert item["question"] == ""
+    assert "250" not in result["summary"]
+    assert item["citations"][0]["url"] == PAGE["url"]

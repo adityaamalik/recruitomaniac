@@ -235,6 +235,7 @@ def check_draft(report, observations, cv, name):
                 and quantities - mentioned
             ):
                 result["status"] = "partially_supported"
+                result["question"] = ""
                 result["reason"] = (
                     "The cited work is related, but the excerpts do not establish all figures in the CV."
                 )
@@ -446,11 +447,20 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
                 and verified.keys() <= checked.keys()
                 and uncertain.keys() <= checked.keys()
             ):
+                # A summary can repeat a stronger conclusion than the checked
+                # findings. Rebuild it locally when a status or claim changed.
+                summary = answer.output.summary
+                if len(checked) != len(draft.findings) or any(
+                    checked[normalize(item.claim)]["status"] != item.status
+                    for item in draft.findings
+                ):
+                    cited = sum(bool(item["citations"]) for item in checked.values())
+                    summary = (
+                        f"{cited} of {len(checked)} findings have checked citations. "
+                        "Review the source and limitations shown for each claim."
+                    )
                 return {
-                    "report": {
-                        "summary": answer.output.summary,
-                        "findings": list(checked.values()),
-                    }
+                    "report": {"summary": summary, "findings": list(checked.values())}
                 }
             verified.update(checked)
             uncertain.update(rejected)
