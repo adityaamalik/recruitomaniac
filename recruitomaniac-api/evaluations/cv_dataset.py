@@ -37,6 +37,8 @@ def fixture(profile, layout):
             ("Languages", "languages"),
         ]
     ]
+    for field in ("projects", "certifications", "accomplishments"):
+        history.extend(f"{field.title()}: {item}" for item in profile.get(field, []))
     lines = contact + history + ["Marital status: Married"]
     if layout == "scan":
         page = Image.new("RGB", (600, 800), "white")

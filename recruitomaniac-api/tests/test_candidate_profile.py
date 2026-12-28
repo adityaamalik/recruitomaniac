@@ -17,6 +17,9 @@ PROFILE = {
     "work_history": [],
     "education": [],
     "languages": [],
+    "projects": [],
+    "certifications": [],
+    "accomplishments": [],
 }
 
 

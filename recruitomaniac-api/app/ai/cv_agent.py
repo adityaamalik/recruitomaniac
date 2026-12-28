@@ -30,7 +30,7 @@ from app.ai.client import (
 )
 
 INSPECT = load_prompt("cv_inspection", 1)
-EXTRACT = load_prompt("candidate_profile", 4)
+EXTRACT = load_prompt("candidate_profile", 6)
 MAX_LOOKUPS = 2
 PAGE_PREVIEW_CHARS = 200
 EXCERPT_MARGIN = 80

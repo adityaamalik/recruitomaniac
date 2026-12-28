@@ -20,9 +20,9 @@ from app.ai.client import (
 )
 from app.ai.providers.ollama import model_inventory
 
-PROMPT = load_prompt("candidate_profile", version=3)
+PROMPT = load_prompt("candidate_profile", version=5)
 MODEL = AiModel("ollama", "qwen3.5:latest")
-MAX_OUTPUT_TOKENS = 2048
+MAX_OUTPUT_TOKENS = 4096
 
 # Keep the precision supplied by the CV. A year alone never becomes January 1.
 CvDate = Annotated[str, Field(pattern=r"^[0-9]{4}(-(0[1-9]|1[0-2]))?$")]
@@ -53,6 +53,10 @@ class CandidateProfile(ProfileFields):
     work_history: list[Employment]
     education: list[str]
     languages: list[str]
+    # Profiles saved before these sections were introduced remain readable.
+    projects: list[str] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    accomplishments: list[str] = Field(default_factory=list)
 
 
 class ProfileProposal(CandidateProfile):

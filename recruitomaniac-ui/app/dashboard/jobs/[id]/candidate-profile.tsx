@@ -26,6 +26,9 @@ type Profile = {
   work_history: Employment[];
   education: string[];
   languages: string[];
+  projects?: string[];
+  certifications?: string[];
+  accomplishments?: string[];
 };
 
 type ReadResult = {
@@ -36,6 +39,11 @@ type ReadResult = {
 };
 
 function ProfileFields({ profile }: { profile: Profile }) {
+  const sections = [
+    ["Projects", profile.projects],
+    ["Certifications", profile.certifications],
+    ["Accomplishments", profile.accomplishments],
+  ] as const;
   const fields = [
     ["Name", profile.name],
     ["Contact email", profile.contact_email],
@@ -90,6 +98,16 @@ function ProfileFields({ profile }: { profile: Profile }) {
           </ul>
         ) : <p className="text-(--subtle)">Not stated</p>}
       </section>
+      {sections.map(([title, entries]) => entries?.length ? (
+        <section key={title}>
+          <h3 className="mb-2 font-semibold">{title}</h3>
+          <ul className="space-y-2">
+            {entries.map((entry, index) => (
+              <li key={index} className="rounded-xl border border-(--line) px-4 py-3">{entry}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null)}
     </div>
   );
 }

@@ -43,25 +43,28 @@ def test_worker_profiles_both_upload_paths(
 
     monkeypatch.setattr(settings, "cv_profile_agent_enabled", agent)
     owner, job = intake
-    recruiter_upload(intake, make_pdf(SKILLS))
+    document = make_pdf(
+        SKILLS + b" BT /F1 10 Tf 20 85 Td (Project: SQL importer) Tj "
+        b"0 -15 Td (Certification: SQL Analyst) Tj 0 -15 Td (Cut latency by 30%) Tj ET"
+    )
+    profile = PROFILE | {
+        "projects": ["SQL importer"],
+        "certifications": ["SQL Analyst"],
+        "accomplishments": ["Cut latency by 30%"],
+    }
+    recruiter_upload(intake, document)
     opening = publish(owner, job, ["willing_to_relocate"]).json()["id"]
     submission = uuid.uuid4()
-    assert (
-        submit(opening, submission=submission, document=make_pdf(SKILLS)).status_code
-        == 204
-    )
-    assert (
-        submit(opening, submission=submission, document=make_pdf(SKILLS)).status_code
-        == 204
-    )
-    requests = fake_ollama(local_ollama(ollama_reply(PROFILE), ollama_reply(PROFILE)))
+    assert submit(opening, submission=submission, document=document).status_code == 204
+    assert submit(opening, submission=submission, document=document).status_code == 204
+    requests = fake_ollama(local_ollama(ollama_reply(profile), ollama_reply(profile)))
     assert profile_worker.process_one(fake_ai)
     assert profile_worker.process_one(fake_ai)
     assert not profile_worker.process_one(fake_ai)
     assert sum(r.method == "POST" for r in requests) == 2
     with Session(engine) as db:
         for row in db.scalars(select(Candidate)):
-            expected = PROFILE | ({"skill_pages": {"SQL": [1]}} if agent else {})
+            expected = profile | ({"skill_pages": {"SQL": [1]}} if agent else {})
             assert row.profile_status == "done" and row.profile == expected
             assert (
                 client.get(
@@ -73,7 +76,7 @@ def test_worker_profiles_both_upload_paths(
             assert call.company_id == row.company_id
             assert (call.model, call.prompt_version) == (
                 "qwen3.5:latest@" + "a" * 64,
-                "candidate_profile.v4" if agent else "candidate_profile.v3",
+                "candidate_profile.v6" if agent else "candidate_profile.v5",
             )
 
 
