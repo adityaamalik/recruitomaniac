@@ -62,6 +62,37 @@ def test_only_confirmed_requirements_when_recruiter_limits_the_scope(
     assert result.description.requirements == GOOD_ANSWER["requirements"]
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("Include the skills useful for doing this work.", EXPECTED_JD["requirements"]),
+        (
+            "React and TypeScript are the only requirements.",
+            GOOD_ANSWER["requirements"],
+        ),
+    ],
+)
+def test_role_limit_must_come_from_the_recruiter(
+    company_id, fake_ai, fake_ollama, answer, expected
+):
+    fake_ollama(
+        local_ollama(
+            ollama_reply({**AGENT_ANSWER, "restriction_wording": "only requirements"})
+        )
+    )
+    result = run_requirements(
+        RequirementsRequest(
+            brief=BRIEF,
+            answers=[
+                {"question": "Are these the only requirements?", "answer": answer}
+            ],
+        ),
+        fake_ai,
+        company_id,
+    )
+    assert result.description.requirements == expected
+
+
 def test_partial_answer_goes_directly_to_drafting(company_id, fake_ai, fake_ollama):
     questions = [QUESTION, "Is experience with model evaluation essential?"]
     calls = fake_ollama(

@@ -70,11 +70,13 @@ class RequirementsAgentDraft(BaseModel):
     )
     description: JobDescription
 
-    def as_description(self, brief: str) -> JobDescription:
-        # Only a restriction actually present in the input can suppress the suggestions.
+    def as_description(self, recruiter_statements: list[str]) -> JobDescription:
+        # A restriction must occur in the brief or an answer written by the recruiter.
         restriction = (self.restriction_wording or "").strip().casefold()
         requirements = self.description.requirements
-        if not restriction or restriction not in brief.casefold():
+        if not restriction or not any(
+            restriction in statement.casefold() for statement in recruiter_statements
+        ):
             requirements = [*requirements, *self.inferred_requirements]
         bullets = (text.strip() for text in requirements)
         return self.description.model_copy(
@@ -120,9 +122,10 @@ def generate_job_description(
     brief: str,
     company_id: uuid.UUID,
     *,
-    infer_requirements: bool = False,
+    recruiter_statements: list[str] | None = None,
 ) -> AiAnswer[JobDescription]:
     """Ask the model to write a job description for this brief."""
+    infer_requirements = recruiter_statements is not None
     answer = ask_ai(
         clients,
         model,
@@ -134,5 +137,7 @@ def generate_job_description(
         company_id=company_id,
     )
     if isinstance(answer.output, RequirementsAgentDraft):
-        return AiAnswer(answer.output.as_description(brief), answer.call_id)
+        return AiAnswer(
+            answer.output.as_description(recruiter_statements or []), answer.call_id
+        )
     return answer

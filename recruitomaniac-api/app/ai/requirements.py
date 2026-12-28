@@ -89,7 +89,14 @@ def run_requirements(
                 ensure_ascii=False,
             )
         answer = generate_job_description(
-            clients, model, brief, company_id, infer_requirements=True
+            clients,
+            model,
+            brief,
+            company_id,
+            recruiter_statements=[
+                request.brief,
+                *(item.answer for item in request.answers or []),
+            ],
         )
         return {
             "draft": RequirementsDraft(

@@ -13,7 +13,12 @@ from app.ai.providers import ollama
 from app.config import settings
 
 
-def draft(text: str) -> JobDescription:
+def draft(brief: str, answers: list[dict[str, str]] | None = None) -> JobDescription:
+    text = (
+        json.dumps({"original_brief": brief, "recruiter_clarifications": answers})
+        if answers
+        else brief
+    )
     with ollama.make_client() as client:
         reply = ollama.ask(
             client,
@@ -23,7 +28,9 @@ def draft(text: str) -> JobDescription:
             response_model=RequirementsAgentDraft,
             max_output_tokens=MAX_OUTPUT_TOKENS,
         )
-    jd = RequirementsAgentDraft.model_validate_json(reply.text).as_description(text)
+    jd = RequirementsAgentDraft.model_validate_json(reply.text).as_description(
+        [brief, *(item["answer"] for item in answers or [])]
+    )
     print("Requirements:", *jd.requirements, sep="\n- ")
     print("Nice to have:", *jd.nice_to_have, sep="\n- ")
     return jd
@@ -46,21 +53,17 @@ def test_ingestion_role_expands_into_operational_capabilities():
 
 def test_clarification_preserves_an_explicitly_narrow_scope():
     jd = draft(
-        json.dumps(
+        "Hire a coordinator to onboard new customers.",
+        [
             {
-                "original_brief": "Hire a coordinator to onboard new customers.",
-                "recruiter_clarifications": [
-                    {
-                        "question": "Should Salesforce certification or SQL be essential?",
-                        "answer": (
-                            "The only must-haves are explaining the onboarding steps to customers "
-                            "and tracking handoffs. Spreadsheet experience is a bonus. "
-                            "We do not require a degree."
-                        ),
-                    }
-                ],
+                "question": "Should Salesforce certification or SQL be essential?",
+                "answer": (
+                    "The only must-haves are explaining the onboarding steps to customers "
+                    "and tracking handoffs. Spreadsheet experience is a bonus. "
+                    "We do not require a degree."
+                ),
             }
-        )
+        ],
     )
     required = " ".join(jd.requirements).lower()
     assert len(jd.requirements) == 2
