@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.ai.client import AiAnswer, AiClients, AiModel, Prompt, ask_ai, load_prompt
+from app.ai.client import AiAnswer, AiClients, AiModel, ask_ai, load_prompt
 
 # ---------------------------------------------------------------------------
 # The format. The model reads each `description`, so they double as instructions.
@@ -58,6 +58,32 @@ class JobDescription(BaseModel):
     )
 
 
+class RequirementsAgentDraft(BaseModel):
+    """Plan qualifications derived from the work before writing the full JD."""
+
+    restriction_wording: str | None = Field(
+        description="Quote the recruiter's exact words forbidding further requirements, or null."
+    )
+    inferred_requirements: list[str] = Field(
+        min_length=2,
+        description="Two to four distinct, observable qualifications derived from the duties.",
+    )
+    description: JobDescription
+
+    def as_description(self, brief: str) -> JobDescription:
+        # Only a restriction actually present in the input can suppress the suggestions.
+        restriction = (self.restriction_wording or "").strip().casefold()
+        requirements = self.description.requirements
+        if not restriction or restriction not in brief.casefold():
+            requirements = [*requirements, *self.inferred_requirements]
+        bullets = (text.strip() for text in requirements)
+        return self.description.model_copy(
+            update={
+                "requirements": list(dict.fromkeys(text for text in bullets if text))
+            }
+        )
+
+
 class JobBrief(BaseModel):
     """The recruiter's description of the role."""
 
@@ -80,6 +106,7 @@ class GenerateRequest(JobBrief):
 
 # The instructions the model follows for every brief: app/ai/prompts/job_description.v1.md
 PROMPT = load_prompt("job_description", version=1)
+AGENT_PROMPT = load_prompt("job_description", version=3)
 
 # A job description is usually under 1,000 tokens. The limit is much higher, so a
 # long description is never cut off, but one Gemini call can never cost more than
@@ -93,16 +120,19 @@ def generate_job_description(
     brief: str,
     company_id: uuid.UUID,
     *,
-    prompt: Prompt = PROMPT,
+    infer_requirements: bool = False,
 ) -> AiAnswer[JobDescription]:
     """Ask the model to write a job description for this brief."""
-    return ask_ai(
+    answer = ask_ai(
         clients,
         model,
         feature="job_description",
-        prompt=prompt,
+        prompt=AGENT_PROMPT if infer_requirements else PROMPT,
         text=brief,
-        response_model=JobDescription,
+        response_model=RequirementsAgentDraft if infer_requirements else JobDescription,
         max_output_tokens=MAX_OUTPUT_TOKENS,
         company_id=company_id,
     )
+    if isinstance(answer.output, RequirementsAgentDraft):
+        return AiAnswer(answer.output.as_description(brief), answer.call_id)
+    return answer

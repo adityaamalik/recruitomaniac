@@ -10,6 +10,16 @@ from app.models import Company
 from tests.helpers import local_ollama, log_in, ollama_reply
 from tests.test_job_description import BRIEF, GOOD_ANSWER
 
+AGENT_ANSWER = {
+    "restriction_wording": None,
+    "description": GOOD_ANSWER,
+    "inferred_requirements": [" Diagnose slow renders. ", "TypeScript", " "],
+}
+EXPECTED_JD = {
+    **GOOD_ANSWER,
+    "requirements": [*GOOD_ANSWER["requirements"], "Diagnose slow renders."],
+}
+
 AMBIGUOUS = "We need an engineer to help us with AI."
 QUESTION = "What will this person build or own?"
 
@@ -25,19 +35,37 @@ def test_clear_brief_returns_draft_without_a_recruiter_round(
     company_id, fake_ai, fake_ollama
 ):
     calls = fake_ollama(
-        local_ollama(ollama_reply({"questions": []}), ollama_reply(GOOD_ANSWER))
+        local_ollama(ollama_reply({"questions": []}), ollama_reply(AGENT_ANSWER))
     )
     result = run_requirements(RequirementsRequest(brief=BRIEF), fake_ai, company_id)
     assert result.status == "draft"
-    assert result.description.model_dump(mode="json") == GOOD_ANSWER
+    assert result.description.model_dump(mode="json") == EXPECTED_JD
     assert len(calls) == 2
     assert json.loads(calls[-1].content)["messages"][1]["content"] == BRIEF
+
+
+def test_only_confirmed_requirements_when_recruiter_limits_the_scope(
+    company_id, fake_ai, fake_ollama
+):
+    fake_ollama(
+        local_ollama(
+            ollama_reply({**AGENT_ANSWER, "restriction_wording": "only requirements"})
+        )
+    )
+    result = run_requirements(
+        RequirementsRequest(
+            brief="The only requirements are React and TypeScript.", answers=[]
+        ),
+        fake_ai,
+        company_id,
+    )
+    assert result.description.requirements == GOOD_ANSWER["requirements"]
 
 
 def test_partial_answer_goes_directly_to_drafting(company_id, fake_ai, fake_ollama):
     questions = [QUESTION, "Is experience with model evaluation essential?"]
     calls = fake_ollama(
-        local_ollama(ollama_reply({"questions": questions}), ollama_reply(GOOD_ANSWER))
+        local_ollama(ollama_reply({"questions": questions}), ollama_reply(AGENT_ANSWER))
     )
     first = run_requirements(RequirementsRequest(brief=AMBIGUOUS), fake_ai, company_id)
     assert first.status == "needs_clarification" and first.questions == questions
@@ -62,7 +90,7 @@ def test_partial_answer_goes_directly_to_drafting(company_id, fake_ai, fake_olla
 def test_skip_generates_from_original_brief_in_one_call(
     company_id, fake_ai, fake_ollama
 ):
-    calls = fake_ollama(local_ollama(ollama_reply(GOOD_ANSWER)))
+    calls = fake_ollama(local_ollama(ollama_reply(AGENT_ANSWER)))
     result = run_requirements(
         RequirementsRequest(brief=AMBIGUOUS, answers=[]), fake_ai, company_id
     )
@@ -82,7 +110,7 @@ def test_recruiter_can_save_an_agent_draft_and_trace_its_calls(
 
     owner = log_in("owner@studio.example")
     fake_ollama(
-        local_ollama(ollama_reply({"questions": []}), ollama_reply(GOOD_ANSWER))
+        local_ollama(ollama_reply({"questions": []}), ollama_reply(AGENT_ANSWER))
     )
     response = client.post(URL, headers=owner, json={"brief": BRIEF})
     assert response.status_code == 200
@@ -104,7 +132,7 @@ def test_recruiter_can_save_an_agent_draft_and_trace_its_calls(
         calls = db.scalars(select(AiCall)).all()
         assert {(c.feature, c.prompt_version) for c in calls} == {
             ("requirements_review", "requirements_review.v1"),
-            ("job_description", "job_description.v2"),
+            ("job_description", "job_description.v3"),
         }
         assert all(
             str(c.job_id) == saved.json()["id"] and c.provider == "ollama"
@@ -118,13 +146,13 @@ def test_hosted_round_can_be_skipped(empty_tables, fake_gemini, monkeypatch):
     from tests.helpers import client, gemini_reply
 
     monkeypatch.setattr(settings, "ai_environment", "hosted")
-    replies = iter([{"questions": [QUESTION]}, GOOD_ANSWER])
+    replies = iter([{"questions": [QUESTION]}, AGENT_ANSWER])
     calls = fake_gemini(lambda _: gemini_reply(next(replies)))
     owner = log_in("owner@studio.example")
     first = client.post(URL, headers=owner, json={"brief": AMBIGUOUS})
     assert first.json() == {"status": "needs_clarification", "questions": [QUESTION]}
     last = client.post(URL, headers=owner, json={"brief": AMBIGUOUS, "answers": []})
-    assert last.json()["description"] == GOOD_ANSWER
+    assert last.json()["description"] == EXPECTED_JD
     assert len(calls) == 2
 
 

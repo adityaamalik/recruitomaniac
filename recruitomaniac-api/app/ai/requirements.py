@@ -13,7 +13,6 @@ from app.ai.job_description import JobBrief, JobDescription, generate_job_descri
 from app.ai.runtime import processing_model
 
 REVIEW_PROMPT = load_prompt("requirements_review", version=1)
-DRAFT_PROMPT = load_prompt("job_description", version=2)
 Question = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)
 ]
@@ -90,7 +89,7 @@ def run_requirements(
                 ensure_ascii=False,
             )
         answer = generate_job_description(
-            clients, model, brief, company_id, prompt=DRAFT_PROMPT
+            clients, model, brief, company_id, infer_requirements=True
         )
         return {
             "draft": RequirementsDraft(
