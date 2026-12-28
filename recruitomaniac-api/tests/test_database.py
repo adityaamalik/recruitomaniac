@@ -41,6 +41,8 @@ def test_migrations_create_the_tables(migrated_database):
     assert "companies" in tables
     assert "users" in tables
     assert "candidates" in tables
+    assert "reviewed_matches" in tables
+    assert "match_feedback" in tables
 
 
 def test_models_match_the_migrations(migrated_database):

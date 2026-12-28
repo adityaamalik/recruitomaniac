@@ -308,3 +308,40 @@ class SourcingReport(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None]
     prospects: Mapped[list[dict]] = mapped_column(JSONB, server_default="[]")
+
+
+class ReviewedMatch(Base):
+    """Freeze the inputs and result once, when someone first reviews this run."""
+
+    __tablename__ = "reviewed_matches"
+
+    # The AI call already records the provider, model and prompt version.
+    call_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ai_calls.id"), primary_key=True
+    )
+    candidate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidates.id", ondelete="CASCADE"), index=True
+    )
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class MatchFeedback(Base):
+    """One editable assessment per recruiter and target within a reviewed run."""
+
+    __tablename__ = "match_feedback"
+
+    call_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reviewed_matches.call_id", ondelete="CASCADE"), primary_key=True
+    )
+    reviewer_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    section: Mapped[str] = mapped_column(primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    assessment: Mapped[str]
+    expected_score: Mapped[int | None]
+    comment: Mapped[str | None]
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
