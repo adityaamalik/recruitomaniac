@@ -76,7 +76,7 @@ def empty_tables(migrated_database):
     with engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE sourcing_reports, cv_link_checks, applicants, openings, candidates, ai_calls, jobs, users, companies"
+                "TRUNCATE match_feedback, reviewed_matches, sourcing_reports, cv_link_checks, applicants, openings, candidates, ai_calls, jobs, users, companies"
             )
         )
 
