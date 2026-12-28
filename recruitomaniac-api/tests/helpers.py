@@ -32,7 +32,14 @@ def fake_gemini_client(handler, requests) -> genai.Client:
 
     def record_and_answer(request):
         requests.append(request)
-        return handler(request)
+        response = handler(request)
+        if ":streamGenerateContent" in request.url.path and response.is_success:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                text=f"data: {response.text}\n\n",
+            )
+        return response
 
     return genai.Client(
         api_key="test-key",

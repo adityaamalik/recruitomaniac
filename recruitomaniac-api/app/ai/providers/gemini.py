@@ -34,6 +34,7 @@ def ask(
     response_model: type[BaseModel],
     max_output_tokens: int,
     thinking: bool = False,
+    on_chunk=None,
 ) -> Reply:
     """Send one request to Gemini. Raises ProviderError when it fails."""
     config = types.GenerateContentConfig(
@@ -54,9 +55,31 @@ def ask(
     else:
         config.response_schema = response_model
     try:
-        response = client.models.generate_content(
-            model=model, contents=text, config=config
-        )
+        if on_chunk is None:
+            response = client.models.generate_content(
+                model=model, contents=text, config=config
+            )
+            answer = response.text or ""
+            reason = finish_reason(response)
+            metadata = response.usage_metadata
+        else:
+            pieces = []
+            metadata = None
+            reason = "unknown"
+            for chunk in client.models.generate_content_stream(
+                model=model, contents=text, config=config
+            ):
+                metadata = chunk.usage_metadata or metadata
+                if finish_reason(chunk) != "unknown":
+                    reason = finish_reason(chunk)
+                if chunk.candidates and (content := chunk.candidates[0].content):
+                    for part in content.parts or []:
+                        if part.text and not part.thought:
+                            pieces.append(part.text)
+                            on_chunk(part.text, False)
+            if reason == "unknown":
+                raise ProviderError("Incomplete Gemini stream", temporary=True)
+            answer = "".join(pieces)
     except errors.APIError as error:
         # Google answered with an error. 429 (too many requests) and 5xx (Google's
         # own problems) may work next time. Others, like a wrong key, never will.
@@ -70,13 +93,13 @@ def ask(
 
     # Count the tokens, which is what we pay for. "Thinking" tokens are charged
     # like output, so they're added to it. `or 0`: a missing count is None.
-    usage = response.usage_metadata or types.GenerateContentResponseUsageMetadata()
+    usage = metadata or types.GenerateContentResponseUsageMetadata()
     return Reply(
-        text=response.text or "",
+        text=answer,
         input_tokens=usage.prompt_token_count or 0,
         output_tokens=(usage.candidates_token_count or 0)
         + (usage.thoughts_token_count or 0),
-        finish_reason=finish_reason(response),
+        finish_reason=reason,
     )
 
 
