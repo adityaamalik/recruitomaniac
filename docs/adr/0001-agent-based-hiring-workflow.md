@@ -48,7 +48,7 @@ flowchart TD
 | Sourcing | Search the web, choose public pages to read, and record cited work against a published opening. Initial email outreach is planned. |
 | CV analysis | Read extracted PDF text by page, revisit ambiguous passages, and validate a structured profile with evidence references. |
 | Validation | After a successful job match, collect web links from the original PDF and check their availability. Record source pages and HTTP or DNS outcomes. The recruiter sees a separate report and owns the hiring decision. |
-| Matching | Read the published requirements and job-relevant profile evidence. Return a finding and citations per requirement. Application code checks citations and computes the coverage score. |
+| Matching | Read the complete JD and stored profile. The model estimates fit and explains required and optional qualifications. Python checks quote sources and score bounds. |
 | Scheduling | Read availability, propose slots, recheck availability, and confirm a booking for the correct interview round. |
 | Communication | Send availability requests and confirmations, draft offers using approved terms, and send an offer after approval. |
 | Interview assistant | Transcribe with participant consent and produce a recruiter summary grounded in the conversation. |
