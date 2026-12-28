@@ -120,7 +120,7 @@ def process_one(clients):
         except AiUnusableAnswer:
             publish(
                 status="failed",
-                error="The evidence report did not pass validation. Please retry.",
+                error="The model returned an incomplete or unreadable response. Check AI processing history for the failed step.",
             )
         except Exception as error:  # noqa: BLE001
             # Provider and page errors may contain private CV text or URLs.

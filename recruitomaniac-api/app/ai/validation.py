@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ai.budget import note_validation
 from app.ai.client import AiUnusableAnswer, ask_ai, load_prompt
 from app.ai.matching import professional_sources
 from app.ai.runtime import processing_model
@@ -75,56 +76,86 @@ def professional_query(query, profile):
     return bool(terms & (work - name)) and terms <= (work | name | descriptors)
 
 
-def grounded(report, observations, cv, name):
-    # Don't publish a model-generated URL or attach a quote to a different page.
-    results = []
-    for finding in report.findings:
-        # Attribution is context for professional work, never a separate finding.
-        if name and words(finding.claim) == words(name):
-            continue
-        if normalize(finding.claim) not in normalize(cv):
-            raise AiUnusableAnswer("Copy each claim exactly from the CV.")
-        citations = []
-        for ref in finding.citations:
-            if not 0 <= ref.observation < len(observations):
-                raise AiUnusableAnswer("Use valid observation numbers.")
-            source = observations[ref.observation]
-            for excerpt in (ref.quote, ref.identity_quote):
-                if not normalize(excerpt) or normalize(excerpt) not in source.get(
-                    "text", ""
-                ):
-                    raise AiUnusableAnswer(
-                        "Cite exact evidence and identity quotes from the same page text."
-                    )
-            # A matching name is necessary for attribution, but the model must
-            # still establish a work connection and the recruiter reviews it.
-            if (
-                not name
-                or not words(name)
-                or not words(name) <= words(ref.identity_quote)
+def checked_citations(finding, observations, name):
+    """Keep the original evidence standard for each finding independently."""
+    citations = []
+    for ref in finding.citations:
+        if not 0 <= ref.observation < len(observations):
+            raise AiUnusableAnswer(
+                "The source reference did not match a page the agent read."
+            )
+        source = observations[ref.observation]
+        for excerpt in (ref.quote, ref.identity_quote):
+            if not normalize(excerpt) or normalize(excerpt) not in source.get(
+                "text", ""
             ):
                 raise AiUnusableAnswer(
-                    "Use an identity quote containing the candidate's name or mark insufficient_evidence with no citations."
+                    "The evidence and attribution quotes could not both be found on the cited page."
                 )
-            citations.append(
-                {
-                    "url": source["url"],
-                    "quote": ref.quote,
-                    "identity_quote": ref.identity_quote,
-                }
-            )
-        if (
-            finding.status
-            in ("supported", "partially_supported", "conflicting_evidence")
-            and not citations
-        ):
+        # A matching name is necessary for attribution, but the model must
+        # still establish a work connection and the recruiter reviews it.
+        if not name or not words(name) or not words(name) <= words(ref.identity_quote):
             raise AiUnusableAnswer(
-                "Unsupported claims require insufficient_evidence and no citations."
+                "Full name attribution could not be established from the quoted text."
             )
-        results.append(finding.model_dump() | {"citations": citations})
-    if not results:
-        raise AiUnusableAnswer("Investigate professional work, not the name alone.")
-    return {"summary": report.summary, "findings": results}
+        citations.append(
+            {
+                "url": source["url"],
+                "quote": ref.quote,
+                "identity_quote": ref.identity_quote,
+            }
+        )
+    if (
+        finding.status in ("supported", "partially_supported", "conflicting_evidence")
+        and not citations
+    ):
+        raise AiUnusableAnswer("No supporting source was cited.")
+    return citations
+
+
+def check_draft(report, observations, cv, name):
+    verified, uncertain, corrections = {}, {}, []
+    original = normalize(cv)
+    for index, finding in enumerate(report.findings):
+        claim = normalize(finding.claim)
+        if name and words(claim) == words(name):
+            continue
+        if claim not in original:
+            corrections.append(f"Finding {index}: copy the exact CV wording.")
+            continue
+        try:
+            citations = checked_citations(finding, observations, name)
+        except AiUnusableAnswer as error:
+            corrections.append(f"Finding {index}: {error.message}")
+            # Never keep a conclusion, question or attribution based on bad evidence.
+            uncertain[claim] = {
+                "claim": claim,
+                "status": "insufficient_evidence",
+                "citations": [],
+                "reason": error.message,
+                "question": "",
+            }
+        else:
+            verified[claim] = finding.model_dump() | {"citations": citations}
+    if not verified and not corrections:
+        corrections.append(
+            "Return professional claims from the CV, not the name alone."
+        )
+    return verified, uncertain, corrections
+
+
+def partial_report(verified, uncertain):
+    # The draft summary may repeat rejected claims. Build a safe one from counts.
+    findings = list((uncertain | verified).values())
+    if not findings:
+        summary = "No proposed professional claim could be located verbatim in the CV. Review the original PDF."
+    else:
+        cited = sum(bool(item["citations"]) for item in findings)
+        summary = (
+            f"Partial review. {cited} of {len(findings)} CV claims have checked citations. "
+            "Unverified citations were removed and claims missing from the original CV were omitted."
+        )
+    return {"summary": summary, "findings": findings}
 
 
 def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
@@ -139,7 +170,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             max_output_tokens=4096 if schema is Report else 256,
             company_id=company_id,
             step=prompt.name,
-        ).output
+        )
 
     def decide(state):
         progress("planning")
@@ -152,7 +183,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
                     "observations": state["observations"],
                     "remaining": LIMIT - len(state["observations"]),
                 },
-            )
+            ).output
         }
 
     def act(state):
@@ -182,21 +213,44 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
     def summarize(state):
         progress("reporting")
         data = {"observations": state["observations"]}
+        verified, uncertain = {}, {}
+        received_draft = False
         for attempt in range(2):
             try:
-                draft = ask(REPORT, Report, data)
-                return {
-                    "report": grounded(
-                        draft,
-                        state["observations"],
-                        inputs["cv"],
-                        inputs["profile"].get("name"),
-                    )
-                }
-            except AiUnusableAnswer as error:
-                if attempt:
+                answer = ask(REPORT, Report, data)
+            except AiUnusableAnswer:
+                if attempt and not received_draft:
                     raise
-                data["correction"] = error.message
+                data["correction"] = (
+                    "Return complete, concise JSON in the requested schema."
+                )
+                continue
+            received_draft = True
+            checked, rejected, corrections = check_draft(
+                answer.output,
+                state["observations"],
+                inputs["cv"],
+                inputs["profile"].get("name"),
+            )
+            note_validation(answer.call_id, not corrections)
+            if (
+                not corrections
+                and verified.keys() <= checked.keys()
+                and uncertain.keys() <= checked.keys()
+            ):
+                return {
+                    "report": {
+                        "summary": answer.output.summary,
+                        "findings": list(checked.values()),
+                    }
+                }
+            verified.update(checked)
+            uncertain.update(rejected)
+            data["correction"] = {
+                "issues": corrections,
+                "instruction": "Keep checked claims. Copy exact CV wording and page text, or use insufficient_evidence with citations=[] when attribution is uncertain.",
+            }
+        return {"report": partial_report(verified, uncertain)}
 
     graph = StateGraph(State)
     graph.add_node("decide", decide)

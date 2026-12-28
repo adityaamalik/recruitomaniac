@@ -34,8 +34,8 @@ def report(**changes):
     ],
 )
 def test_unverified_citations_are_rejected(changes):
-    with pytest.raises(agent.AiUnusableAnswer):
-        agent.grounded(report(**changes), [PAGE], CV, "Mira Quill")
+    checked, _, errors = agent.check_draft(report(**changes), [PAGE], CV, "Mira Quill")
+    assert not checked and errors
 
 
 def run(monkeypatch, answers):
@@ -44,7 +44,9 @@ def run(monkeypatch, answers):
     web.search.return_value = {"targets": {0: PAGE["url"]}}
     events = []
     monkeypatch.setattr(
-        agent, "ask_ai", Mock(side_effect=[SimpleNamespace(output=a) for a in answers])
+        agent,
+        "ask_ai",
+        Mock(side_effect=[SimpleNamespace(output=a, call_id=None) for a in answers]),
     )
     result = agent.investigate(
         None,
@@ -87,14 +89,39 @@ def test_repeated_actions_do_not_repeat_requests_or_exceed_the_budget(monkeypatc
     assert result["findings"][0]["status"] == "insufficient_evidence"
 
 
-def test_reject_twice_instead_of_publishing_invented_evidence(monkeypatch):
-    with pytest.raises(agent.AiUnusableAnswer):
-        run(monkeypatch, [action("finish"), report(), report()])
+def test_missing_sources_leave_only_the_original_cv_claim(monkeypatch):
+    result, _, _ = run(monkeypatch, [action("finish"), report(), report()])
+    (item,) = result["findings"]
+    assert item["status"] == "insufficient_evidence"
+    assert item["citations"] == [] and item["question"] == ""
+    assert item["reason"] != FINDING["reason"] and result["summary"] != "Review"
+
+
+def test_repair_does_not_lose_good_findings_or_publish_a_bad_summary(monkeypatch):
+    first = report()
+    first.findings.append(
+        agent.Finding(**(FINDING | {"claim": "Moon Orchard", "citations": []}))
+    )
+    result, _, _ = run(
+        monkeypatch, [action("read"), action("finish"), first, report(claim="invented")]
+    )
+    by_claim = {item["claim"]: item for item in result["findings"]}
+    assert by_claim[CV]["citations"][0]["url"] == PAGE["url"]
+    assert by_claim["Moon Orchard"]["status"] == "insufficient_evidence"
+    assert "invented" not in str(result) and "Partial review" in result["summary"]
+
+
+def test_no_verbatim_claims_returns_explicit_inconclusive_result(monkeypatch):
+    result, _, _ = run(
+        monkeypatch,
+        [action("finish"), report(claim="invented"), report(claim="invented")],
+    )
+    assert not result["findings"] and "original PDF" in result["summary"]
 
 
 def test_exact_quote_from_another_author_is_not_attributed_to_candidate():
-    with pytest.raises(agent.AiUnusableAnswer):
-        agent.grounded(report(), [PAGE], CV, "Ava Quill")
+    checked, _, errors = agent.check_draft(report(), [PAGE], CV, "Ava Quill")
+    assert not checked and errors
 
 
 def test_search_can_only_send_profile_based_professional_terms():
@@ -112,5 +139,19 @@ def test_search_can_only_send_profile_based_professional_terms():
 def test_name_is_only_used_for_attribution():
     draft = report()
     draft.findings.append(agent.Finding(**(FINDING | {"claim": "Mira Quill"})))
-    result = agent.grounded(draft, [PAGE], CV, "Mira Quill")
-    assert [item["claim"] for item in result["findings"]] == [CV]
+    checked, _, _ = agent.check_draft(draft, [PAGE], CV, "Mira Quill")
+    assert list(checked) == [CV]
+
+
+def test_wrong_attribution_gets_a_specific_reason_and_no_generated_explanation(
+    monkeypatch,
+):
+    draft = report(
+        citations=[REF | {"identity_quote": "Moon Orchard"}],
+        reason="Unverified conclusion",
+    )
+    result, _, _ = run(monkeypatch, [action("read"), action("finish"), draft, draft])
+    (item,) = result["findings"]
+    assert item["status"] == "insufficient_evidence"
+    assert "Full name attribution" in item["reason"]
+    assert "Unverified conclusion" not in str(result)
