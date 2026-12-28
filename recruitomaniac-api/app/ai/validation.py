@@ -167,24 +167,29 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             prompt=prompt,
             text=json.dumps(inputs | data, ensure_ascii=False),
             response_model=schema,
-            max_output_tokens=4096 if schema is Report else 256,
+            max_output_tokens=4096 if schema is Report else 512,
             company_id=company_id,
             step=prompt.name,
         )
 
     def decide(state):
         progress("planning")
-        return {
-            "action": ask(
-                ACTION,
-                Action,
-                {
-                    "cv_targets": tools.initial,
-                    "observations": state["observations"],
-                    "remaining": LIMIT - len(state["observations"]),
-                },
-            ).output
+        data = {
+            "cv_targets": tools.initial,
+            "observations": state["observations"],
+            "remaining": LIMIT - len(state["observations"]),
         }
+        try:
+            action = ask(ACTION, Action, data).output
+        except AiUnusableAnswer:
+            # Never execute a truncated action. Once research has begun we
+            # can still report on the observations we already collected.
+            if state["observations"]:
+                action = Action(tool="finish", target=0, query="")
+            else:
+                data["correction"] = "Return only one short action object."
+                action = ask(ACTION, Action, data).output
+        return {"action": action}
 
     def act(state):
         action = state["action"]

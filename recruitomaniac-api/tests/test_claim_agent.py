@@ -46,7 +46,14 @@ def run(monkeypatch, answers):
     monkeypatch.setattr(
         agent,
         "ask_ai",
-        Mock(side_effect=[SimpleNamespace(output=a, call_id=None) for a in answers]),
+        Mock(
+            side_effect=[
+                a
+                if isinstance(a, Exception)
+                else SimpleNamespace(output=a, call_id=None)
+                for a in answers
+            ]
+        ),
     )
     result = agent.investigate(
         None,
@@ -155,3 +162,19 @@ def test_wrong_attribution_gets_a_specific_reason_and_no_generated_explanation(
     assert item["status"] == "insufficient_evidence"
     assert "Full name attribution" in item["reason"]
     assert "Unverified conclusion" not in str(result)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_truncated_action_cannot_discard_research_or_execute_partial_input(
+    monkeypatch, first
+):
+    incomplete = agent.AiUnusableAnswer("length")
+    actions = (
+        [incomplete, action("read"), action("finish")]
+        if first
+        else [action("read"), incomplete]
+    )
+    result, events, web = run(monkeypatch, [*actions, report()])
+    web.visit.assert_called_once_with("read", 0)
+    assert events[-1] == "reporting"
+    assert result["findings"][0]["citations"][0]["url"] == PAGE["url"]
