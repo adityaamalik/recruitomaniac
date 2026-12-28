@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { FormMessage, secondaryButton } from "../../../_components/ui";
 import { apiFetch } from "../../../_lib/api";
 
+import { ClaimValidation, type Research } from "./claim-validation";
+
 const badges = {
   working: "bg-emerald-50 text-emerald-900",
   broken: "bg-rose-50 text-rose-900",
@@ -14,6 +16,7 @@ const badges = {
 
 type Report = {
   status: "waiting_for_match" | "blocked" | "pending" | "done" | "failed" | "not_run";
+  research?: Research | null;
   checked_at: string | null;
   links: { url: string; pages: number[]; status: keyof typeof badges; detail?: string }[];
 };
@@ -36,7 +39,7 @@ export function LinkValidation({ candidateId }: { candidateId: string }) {
         if (controller.signal.aborted) return;
         setReport(data);
         setError("");
-        if (["pending", "waiting_for_match", "blocked"].includes(data.status)) {
+        if (["pending", "waiting_for_match", "blocked"].includes(data.status) || data.research?.status === "running" || data.research?.status === "pending") {
           timer = setTimeout(refresh, data.status === "blocked" ? 10000 : 3000);
         }
       } catch {
@@ -47,18 +50,23 @@ export function LinkValidation({ candidateId }: { candidateId: string }) {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [path, revision]);
 
-  async function checkAgain() {
+  async function checkAgain(claims = false) {
     setBusy(true);
     try {
-      const response = await apiFetch(path + "/retry", { method: "POST" });
+      const response = await apiFetch(claims ? path.replace("/link-validation", "/claim-validation/retry") : path + "/retry", { method: "POST" });
       if (!response.ok) throw new Error();
-      setReport({ status: "pending", links: [], checked_at: null });
+      setReport(previous => previous && (claims
+        ? { ...previous, research: { status: "pending" } }
+        : { ...previous, status: "pending", links: [], checked_at: null }));
       setRevision(value => value + 1);
-    } catch { setError("Could not queue the link check."); }
+    } catch { setError("Could not queue validation. Please try again."); }
     finally { setBusy(false); }
   }
 
-  return <section className="space-y-3 rounded-2xl border border-(--line) bg-white p-5 sm:p-6">
+  return <>
+  {report && !["waiting_for_match", "blocked"].includes(report.status) &&
+    <ClaimValidation research={report.research} busy={busy} onRetry={() => void checkAgain(true)} />}
+  <section className="space-y-3 rounded-2xl border border-(--line) bg-white p-5 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">CV link validation</h2>
       {report && ["done", "failed", "not_run"].includes(report.status) &&
@@ -84,5 +92,6 @@ export function LinkValidation({ candidateId }: { candidateId: string }) {
         <p className="text-(--subtle)">CV {link.pages.length === 1 ? "page" : "pages"} {link.pages.join(", ")}{link.detail && " · " + link.detail}</p>
       </li>)}
     </ul>}
-  </section>;
+  </section>
+  </>;
 }
