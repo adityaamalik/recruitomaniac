@@ -69,3 +69,94 @@ def test_skip_generates_from_original_brief_in_one_call(
     assert result.status == "draft"
     assert len(calls) == 1
     assert json.loads(calls[0].content)["messages"][1]["content"] == AMBIGUOUS
+
+
+URL = "/recruiter/requirements/draft"
+
+
+def test_recruiter_can_save_an_agent_draft_and_trace_its_calls(
+    empty_tables, fake_ollama
+):
+    from app.models import AiCall, Job
+    from tests.helpers import client
+
+    owner = log_in("owner@studio.example")
+    fake_ollama(
+        local_ollama(ollama_reply({"questions": []}), ollama_reply(GOOD_ANSWER))
+    )
+    response = client.post(URL, headers=owner, json={"brief": BRIEF})
+    assert response.status_code == 200
+    draft = response.json()
+    assert draft["status"] == "draft"
+    with Session(engine) as db:
+        assert db.scalar(select(Job.id)) is None
+    saved = client.post(
+        "/recruiter/jobs",
+        headers=owner,
+        json={
+            "brief": BRIEF,
+            "description": draft["description"],
+            "ai_call_id": draft["ai_call_id"],
+        },
+    )
+    assert saved.status_code == 201 and saved.json()["status"] == "draft"
+    with Session(engine) as db:
+        calls = db.scalars(select(AiCall)).all()
+        assert {c.feature for c in calls} == {"requirements_review", "job_description"}
+        assert all(
+            str(c.job_id) == saved.json()["id"] and c.provider == "ollama"
+            for c in calls
+        )
+        assert len({c.operation_id for c in calls}) == 1
+
+
+def test_hosted_round_can_be_skipped(empty_tables, fake_gemini, monkeypatch):
+    from app.config import settings
+    from tests.helpers import client, gemini_reply
+
+    monkeypatch.setattr(settings, "ai_environment", "hosted")
+    replies = iter([{"questions": [QUESTION]}, GOOD_ANSWER])
+    calls = fake_gemini(lambda _: gemini_reply(next(replies)))
+    owner = log_in("owner@studio.example")
+    first = client.post(URL, headers=owner, json={"brief": AMBIGUOUS})
+    assert first.json() == {"status": "needs_clarification", "questions": [QUESTION]}
+    last = client.post(URL, headers=owner, json={"brief": AMBIGUOUS, "answers": []})
+    assert last.json()["description"] == GOOD_ANSWER
+    assert len(calls) == 2
+
+
+def test_requires_recruiter_login(fake_ollama):
+    from tests.helpers import client
+
+    calls = fake_ollama(local_ollama())
+    assert client.post(URL, json={"brief": BRIEF}).status_code == 401
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"brief": " " * 25},
+        {"brief": BRIEF, "answers": [{"question": QUESTION, "answer": "  "}]},
+        {"brief": BRIEF, "answers": [{"question": QUESTION, "answer": "Python"}] * 4},
+    ],
+)
+def test_invalid_input_never_calls_the_model(body, empty_tables, fake_ollama):
+    from tests.helpers import client
+
+    calls = fake_ollama(local_ollama())
+    response = client.post(URL, headers=log_in("owner@studio.example"), json=body)
+    assert response.status_code == 422 and not calls
+
+
+def test_invalid_model_questions_never_reach_recruiter(empty_tables, fake_ollama):
+    from tests.helpers import client
+
+    calls = fake_ollama(
+        local_ollama(ollama_reply({"questions": ["A?", "B?", "C?", "D?"]}))
+    )
+    response = client.post(
+        URL, headers=log_in("owner@studio.example"), json={"brief": AMBIGUOUS}
+    )
+    assert response.status_code == 503
+    assert len(calls) == 1

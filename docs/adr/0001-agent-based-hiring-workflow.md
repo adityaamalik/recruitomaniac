@@ -1,6 +1,6 @@
 # Agent-based hiring workflow
 
-**Status** — Accepted target architecture. The opt-in CV analysis agent, post-match link validation and recruiter-initiated prospect discovery are implemented.
+**Status** — Accepted target architecture. The requirements agent is available through the recruiter API. The opt-in CV analysis agent, post-match link validation and recruiter-initiated prospect discovery are implemented.
 
 By default, the Python backend runs a fixed sequence of model calls for CV profiling and matching. In the target design, specialist agents can choose among tools for a particular task. The workflow records progress, routes results between agents, and pauses for hiring decisions. The model strategy remains Qwen via Ollama locally and Gemini in the hosted app.
 
