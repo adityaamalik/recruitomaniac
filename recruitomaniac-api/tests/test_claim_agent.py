@@ -40,6 +40,7 @@ def test_unverified_citations_are_rejected(changes):
 
 def run(monkeypatch, answers):
     web = Mock(initial={})
+    web.activity.searches = 0
     web.visit.return_value = PAGE
     web.search.return_value = {"targets": {0: PAGE["url"]}}
     events = []
@@ -88,10 +89,9 @@ def test_search_then_read_and_correct_a_misattributed_citation(monkeypatch):
 def test_repeated_actions_do_not_repeat_requests_or_exceed_the_budget(monkeypatch):
     result, events, web = run(
         monkeypatch,
-        [action("search")] * 10
-        + [report(status="insufficient_evidence", citations=[])],
+        [action("search")] * 4 + [report(status="insufficient_evidence", citations=[])],
     )
-    assert events.count("search") == 10
+    assert events.count("search") == 4
     web.search.assert_called_once()
     assert result["findings"][0]["status"] == "insufficient_evidence"
 

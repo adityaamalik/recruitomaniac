@@ -12,11 +12,12 @@ from app.ai.budget import note_validation
 from app.ai.client import AiUnusableAnswer, ask_ai, load_prompt
 from app.ai.matching import professional_sources
 from app.ai.runtime import processing_model
+from app.research_activity import ACTION_LIMIT, SEARCH_LIMIT
 from app.validation_web import ResearchTools
 
 ACTION = load_prompt("validation_action", 1)
 REPORT = load_prompt("validation_report", 1)
-LIMIT = 10
+LIMIT = ACTION_LIMIT
 
 
 class Action(BaseModel):
@@ -178,6 +179,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             "cv_targets": tools.initial,
             "observations": state["observations"],
             "remaining": LIMIT - len(state["observations"]),
+            "searches_remaining": max(0, SEARCH_LIMIT - tools.activity.searches),
         }
         try:
             action = ask(ACTION, Action, data).output
@@ -213,6 +215,7 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             "input": value,
             **result,
         }
+        tools.activity.record(observation, tools.urls)
         return {"observations": [*history, observation]}
 
     def summarize(state):
@@ -257,6 +260,11 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             }
         return {"report": partial_report(verified, uncertain)}
 
+    def next_step(state):
+        history = state["observations"]
+        stalled = len(history) >= 3 and all("error" in item for item in history[-3:])
+        return "summarize" if stalled or len(history) >= LIMIT else "decide"
+
     graph = StateGraph(State)
     graph.add_node("decide", decide)
     graph.add_node("act", act)
@@ -265,9 +273,9 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
     graph.add_conditional_edges(
         "decide", lambda s: "summarize" if s["action"].tool == "finish" else "act"
     )
-    graph.add_conditional_edges(
-        "act", lambda s: "summarize" if len(s["observations"]) >= LIMIT else "decide"
-    )
+    graph.add_conditional_edges("act", next_step)
     graph.add_edge("summarize", END)
     with tracing_context(enabled=False):
-        return graph.compile().invoke({"observations": []})["report"]
+        return graph.compile().invoke(
+            {"observations": []}, config={"recursion_limit": 2 * LIMIT + 10}
+        )["report"]

@@ -16,6 +16,7 @@ from app.cv_text import extract_cv_text
 from app.database import engine
 from app.match_worker import match_inputs
 from app.models import Candidate, CvLinkCheck
+from app.research_activity import Activity, search_count
 from app.sourcing_web import BrowsingTools
 from app.validation_web import ResearchTools
 
@@ -63,7 +64,13 @@ def process_one(clients):
         links = run.links or []
         lease = db.scalar(select(func.now())) + LEASE
         run.research_until = lease
-        run.research = {"status": "running", "stage": "reading", "actions": []}
+        used = search_count(run.research)
+        run.research = {
+            "status": "running",
+            "stage": "reading",
+            "actions": [],
+            "searches": used,
+        }
 
     actions = []
 
@@ -76,13 +83,15 @@ def process_one(clients):
                     CvLinkCheck.research_until == lease,
                 )
                 .values(
-                    research={"actions": actions, **values},
+                    research={"actions": actions, **activity.data(), **values},
                     research_until=lease if values["status"] == "running" else None,
                 )
                 .returning(CvLinkCheck.candidate_id)
             )
             if saved is None:
                 raise Cancelled
+
+    activity = Activity(used, lambda stage: publish(status="running", stage=stage))
 
     def progress(stage):
         if stage in ("search", "read", "browse", "check"):
@@ -107,7 +116,7 @@ def process_one(clients):
                     clients,
                     company_id,
                     inputs,
-                    ResearchTools(BrowsingTools(client), links),
+                    ResearchTools(BrowsingTools(client), links, activity),
                     progress,
                 )
         except (Cancelled, SQLAlchemyError):

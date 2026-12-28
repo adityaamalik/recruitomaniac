@@ -62,3 +62,29 @@ def test_reader_rechecks_private_redirects(monkeypatch):
         Mock(), [{"status": "working", "url": "https://work.example"}]
     )
     assert tools.visit("read", 0)["status"] == "skipped"
+
+
+def test_search_limit_is_reserved_before_network_and_survives_requeue():
+    from app.research_activity import Activity, requeue
+
+    search = Mock()
+    saved = []
+    activity = Activity(8, lambda stage: saved.append(activity.searches))
+    tools = web.ResearchTools(search, [], activity)
+
+    def timeout(q):
+        assert saved[-1] == 9
+        raise web.SearchUnavailable
+
+    search.search.side_effect = timeout
+    assert "error" in tools.search("book title")
+    queued = requeue(activity.data())
+    tools = web.ResearchTools(
+        search, [], Activity(queued["searches"], lambda stage: None)
+    )
+    search.search.side_effect = None
+    search.search.return_value = []
+    tools.search("publisher")
+    assert "exhausted" in tools.search("new book")["error"]
+    assert search.search.call_count == 2
+    assert requeue({"actions": ["search", "read", "search"]})["searches"] == 2

@@ -97,7 +97,8 @@ def test_match_queues_private_report_for_both_intakes(
     def inspect(tools, tool, target):
         assert tool == "read" and target == 0
         live = client.get(url, headers=owner).json()["research"]
-        assert live == {"status": "running", "stage": "read", "actions": ["read"]}
+        assert live["stage"] == "read" and live["actions"] == ["read"]
+        assert live["searches"] == 0 and live["search_limit"] == 10
         assert client.post(retry, headers=owner).status_code == 204
         assert not claim_worker.process_one(fake_ai)
         return {

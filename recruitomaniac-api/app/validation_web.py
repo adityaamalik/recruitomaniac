@@ -9,6 +9,7 @@ from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import sync_playwright
 
 from app.public_links import bounded_check, check_link
+from app.research_activity import Activity
 from app.sourcing_web import BrowsingTools, SearchUnavailable, public_page
 
 
@@ -57,7 +58,8 @@ def browse(html: str):
 
 
 class ResearchTools:
-    def __init__(self, web: BrowsingTools, links: list[dict]):
+    def __init__(self, web: BrowsingTools, links: list[dict], activity=None):
+        self.activity = activity or Activity(0, lambda stage: None)
         self.web = web
         self.urls: list[str] = []
         self.initial = {}
@@ -81,6 +83,8 @@ class ResearchTools:
             or re.search(r"[@:/]|\d[\d ().+-]{6,}\d", query)
         ):
             return {"error": "Use short professional terms without contact details."}
+        if not self.activity.reserve_search():
+            return {"error": "Search budget exhausted. Use known targets."}
         try:
             hits = self.web.search(query)
         except (SearchUnavailable, KeyError, TypeError):

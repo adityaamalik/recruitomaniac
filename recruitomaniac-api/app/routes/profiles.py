@@ -14,6 +14,7 @@ from app.database import DbSession
 from app.match_worker import match_inputs
 from app.models import Candidate, CvLinkCheck
 from app.processing import processing_status
+from app.research_activity import requeue
 
 router = APIRouter(prefix="/recruiter/candidates", tags=["candidate profiles"])
 
@@ -154,6 +155,6 @@ def queue_research(candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession):
     if run is None:
         db.add(CvLinkCheck(candidate_id=candidate_id, research={"status": "pending"}))
     elif not run.research or run.research["status"] not in ("pending", "running"):
-        run.research = {"status": "pending"}
+        run.research = requeue(run.research)
         run.research_until = None
     db.commit()
