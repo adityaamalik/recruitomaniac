@@ -40,14 +40,11 @@ def test_match_queues_private_report_for_both_intakes(
     assert client.get(url, headers=owner).json()["status"] == "waiting_for_match"
     assert client.post(url + "/retry", headers=owner).status_code == 409
     assert not validation_worker.process_one()
-    findings = [
-        {"requirement_index": i, "supported": False, "evidence": []}
-        for i in range(len(job["description"]["requirements"]))
-    ]
+    from tests.helpers import missing_match
+
+    findings = missing_match(job["description"])
     fake_ollama(
-        local_ollama(
-            ollama_reply(PROFILE | {"skills": []}), ollama_reply({"findings": findings})
-        )
+        local_ollama(ollama_reply(PROFILE | {"skills": []}), ollama_reply(findings))
     )
     assert profile_worker.process_one(fake_ai)
     assert not validation_worker.process_one()

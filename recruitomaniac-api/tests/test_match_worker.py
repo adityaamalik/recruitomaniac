@@ -38,15 +38,17 @@ def test_match_sources_reuse_stale_retries_and_ownership(
     from app.config import settings
 
     monkeypatch.setattr(settings, "ai_environment", "hosted")
-    sent = fake_gemini(
-        lambda _: gemini_reply(
-            {
-                "findings": [
-                    {"requirement_index": 0, "supported": True, "evidence": ["sql"]}
-                ]
-            }
-        )
+    from tests.helpers import missing_match
+
+    answer = missing_match(job["description"] | {"requirements": ["SQL"]})
+    answer["score"] = 100
+    answer["findings"][0].update(
+        status="matched", reason="SQL is listed.", evidence=["SQL"]
     )
+    replies = iter(
+        [answer, answer, answer | {"findings": []}, answer | {"findings": []}]
+    )
+    sent = fake_gemini(lambda _: gemini_reply(next(replies)))
     for _ in range(2):
         assert match_worker.process_one(fake_ai)
     with Session(engine) as db:
@@ -70,6 +72,7 @@ def test_match_sources_reuse_stale_retries_and_ownership(
     ).json()["stale"]
     assert client.post(url + "/retry", headers=owner).json()["status"] == "pending"
     assert match_worker.process_one(fake_ai)
-    # The fake still claims SQL, which is invalid for the updated JD.
+    # An incomplete assessment and failed repair preserve the last valid score.
     assert client.get(url, headers=owner).json()["status"] == "failed"
-    assert len(sent) == 3
+    assert client.get(url, headers=owner).json()["result"]["score"] == 100
+    assert len(sent) == 4

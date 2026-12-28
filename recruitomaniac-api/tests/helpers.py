@@ -147,3 +147,25 @@ def local_ollama(*chat_replies, models=("qwen3.5:latest",)):
         return remaining.pop(0)
 
     return answer
+
+
+def missing_match(description):
+    """Complete assessment with insufficient evidence for every qualification."""
+
+    def missing(field):
+        return [
+            {
+                "requirement_index": i,
+                "status": "insufficient_evidence",
+                "reason": "No supporting example.",
+                "evidence": [],
+            }
+            for i, _ in enumerate(description.get(field, []))
+        ]
+
+    return {
+        "score": 0,
+        "summary": "No documented overlap.",
+        "findings": missing("requirements"),
+        "nice_to_have": missing("nice_to_have"),
+    }

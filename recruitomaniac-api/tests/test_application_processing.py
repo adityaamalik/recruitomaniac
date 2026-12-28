@@ -40,18 +40,15 @@ def test_application_is_processed_by_api_lifecycle(
     owner = log_in("owner@sample.example")
     job = ready_job(owner)
     opening = publish(owner, job, ["willing_to_relocate"]).json()["id"]
-    findings = {
-        "findings": [
-            {"requirement_index": i, "supported": False, "evidence": []}
-            for i in range(len(job["description"]["requirements"]))
-        ]
-    }
+    from tests.helpers import missing_match
+
+    findings = missing_match(job["description"])
     monkeypatch.setattr(settings, "cv_profile_agent_enabled", agent)
     outputs = ([{"tool": "submit"}] if agent else []) + [PROFILE, findings]
     repair_expected = environment == "local" and agent
     if repair_expected:
         # Simulate a completed provider call that omitted the required findings.
-        outputs.insert(-1, {"findings": []})
+        outputs.insert(-1, findings | {"findings": []})
     if environment == "local":
         requests = fake_ollama(local_ollama(*(ollama_reply(item) for item in outputs)))
         remote = fake_gemini(lambda _: pytest.fail("Local processing contacted Gemini"))

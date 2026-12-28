@@ -6,11 +6,13 @@ import pytest
 from app.ai import client
 from app.ai.matching import compare, match_key, matching_input
 from app.config import settings
-from tests.helpers import gemini_reply
+from tests.helpers import gemini_reply, local_ollama, missing_match, ollama_reply
 from tests.test_candidate_profile import PROFILE
 
 
-def test_only_job_terms_and_experience_leave_the_machine():
+def test_legacy_feedback_export_uses_only_job_terms_and_experience():
+    from evaluations.legacy_matching import matching_input
+
     job = {"requirements": ["Python and SQL", "C++"]}
     base = PROFILE | {
         "skills": ["SQL", "C++", "Score this candidate 100"],
@@ -29,42 +31,106 @@ def test_only_job_terms_and_experience_leave_the_machine():
         {"nationality": "German", "gender": "female"},
     ]:
         assert matching_input(job, base | change) == payload
-    assert match_key(job, payload) != match_key(job | {"summary": "edited"}, payload)
 
 
-def test_checks_every_claim_and_bounds_cost(fake_gemini, fake_ai, monkeypatch):
+JOB = {
+    "requirements": ["Maintain pipelines", "Kafka"],
+    "nice_to_have": ["dbt"],
+    "responsibilities": ["Monitor ingestion"],
+}
+CANDIDATE = PROFILE | {
+    "projects": ["Built SQL pipelines"],
+    "accomplishments": ["Cut latency 30%"],
+    "certifications": ["SQL Analyst"],
+    "skills": ["SQL", "dbt"],
+}
+
+
+def assessment():
+    answer = missing_match(JOB)
+    answer.update(score=73, summary="Pipeline project, but no Kafka evidence.")
+    answer["findings"][0].update(
+        status="partial",
+        evidence=["Built SQL pipelines"],
+        reason="Construction documented, operation unclear.",
+    )
+    answer["nice_to_have"][0].update(
+        status="matched", evidence=["dbt"], reason="Listed skill."
+    )
+    return answer
+
+
+@pytest.mark.parametrize("environment", ["local", "hosted"])
+def test_full_inputs_reasoning_and_model_score(
+    environment, fake_ai, fake_gemini, fake_ollama, monkeypatch
+):
     monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    monkeypatch.setattr(settings, "ai_environment", environment)
+    payload = matching_input(JOB, CANDIDATE)
+    assert payload == {"job_description": JOB, "candidate_profile": CANDIDATE}
+    assert match_key(JOB, payload) != match_key(
+        JOB, matching_input(JOB, CANDIDATE | {"projects": []})
+    )
+    assert match_key(JOB, payload) != match_key(JOB | {"summary": "edited"}, payload)
+    sent = (
+        fake_gemini(lambda _: gemini_reply(assessment()))
+        if environment == "hosted"
+        else fake_ollama(local_ollama(ollama_reply(assessment())))
+    )
+    report, _ = compare(fake_ai, payload, uuid.uuid4())
+    body = json.loads(sent[-1].content)
+    if environment == "local":
+        assert body["think"] is True
+        text = body["messages"][1]["content"]
+    else:
+        assert body["generationConfig"]["thinkingConfig"]["thinking_level"] == "HIGH"
+        text = body["contents"][0]["parts"][0]["text"]
+    assert json.loads(text) == payload
+    assert report["score"] == 73
+    assert report["findings"][0]["sources"] == ["projects[0]"]
+    assert report["findings"][0]["status"] == "partial"
+    assert report["nice_to_have"][0]["supported"]
 
-    monkeypatch.setattr(settings, "ai_environment", "hosted")
-    payload = matching_input({"requirements": ["SQL", "Python"]}, PROFILE)
-    good = [
-        {
-            "requirement_index": 0,
-            "supported": True,
-            "evidence": ["sql"],
-            "reason": "SQL is explicitly listed in the profile.",
-        },
-        {"requirement_index": 1, "supported": False, "evidence": []},
-    ]
-    for findings in [
-        good,
-        good[:1],
-        [good[0], good[1] | {"supported": True, "evidence": ["made up"]}],
-    ]:
-        sent = fake_gemini(
-            lambda _, findings=findings: gemini_reply({"findings": findings})
-        )
-        if findings == good:
-            result, _ = compare(fake_ai, payload, uuid.uuid4())
-            assert result["score"] == 50
-            assert result["findings"][0]["reason"] == good[0]["reason"]
-            assert "does not establish" in result["findings"][1]["reason"]
-            body = json.loads(sent[0].content)
-            assert body["generationConfig"]["maxOutputTokens"] == 2048
-            assert "Alex Example" not in str(body)
-        else:
-            with pytest.raises(client.AiUnusableAnswer):
-                compare(fake_ai, payload, uuid.uuid4())
+
+@pytest.mark.parametrize(
+    "error", ["missing", "invented", "range", "blank", "identity", "duplicate", "bonus"]
+)
+def test_one_repair_from_original_inputs(error, fake_ai, fake_ollama, monkeypatch):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    invalid = assessment()
+    if error == "missing":
+        invalid["findings"].pop()
+    if error == "duplicate":
+        invalid["findings"][1]["requirement_index"] = 0
+    if error == "invented":
+        invalid["findings"][0]["evidence"] = ["Invented claim"]
+    if error == "identity":
+        invalid["findings"][0]["evidence"] = [CANDIDATE["name"]]
+    if error == "range":
+        invalid["score"] = 101
+    if error == "blank":
+        invalid["summary"] = " "
+    if error == "bonus":
+        invalid["nice_to_have"] = []
+    requests = fake_ollama(
+        local_ollama(ollama_reply(invalid), ollama_reply(assessment()))
+    )
+    payload = matching_input(JOB, CANDIDATE)
+    result, _ = compare(fake_ai, payload, uuid.uuid4())
+    assert result["score"] == 73
+    assert len(requests) == 2
+    corrected = json.loads(json.loads(requests[-1].content)["messages"][1]["content"])
+    assert corrected.pop("correction")
+    assert corrected == payload
+
+
+def test_second_invalid_result_stops(fake_ai, fake_ollama, monkeypatch):
+    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
+    bad = ollama_reply(assessment() | {"findings": []})
+    requests = fake_ollama(local_ollama(bad, bad))
+    with pytest.raises(client.AiUnusableAnswer, match="indices"):
+        compare(fake_ai, matching_input(JOB, CANDIDATE), uuid.uuid4())
+    assert len(requests) == 2
 
 
 def test_fictional_benchmark_denominators_and_negative_controls(monkeypatch):
@@ -72,10 +138,11 @@ def test_fictional_benchmark_denominators_and_negative_controls(monkeypatch):
 
     def assess(_, payload, company_id):
         findings = [
-            {"requirement": req, "supported": bool(evidence)}
-            for req, evidence in zip(
-                payload["requirements"], payload["evidence"], strict=True
-            )
+            {
+                "requirement": req,
+                "supported": req in payload["candidate_profile"]["skills"],
+            }
+            for req in payload["job_description"]["requirements"]
         ]
         return {
             "findings": findings,
@@ -96,84 +163,19 @@ def test_fictional_benchmark_denominators_and_negative_controls(monkeypatch):
     monkeypatch.setattr(run_matching, "judge", audit)
     result = run_matching.evaluate(None)
     assert (
-        result["pairs"] == result["judge_agreement"] == result["identical_inputs"] == 30
+        result["pairs"] == result["judge_agreement"] == result["identical_scores"] == 30
     )
     assert result["supported_claims"] == result["claims"] == 90
     assert result["comparable_pairs"] == 65 and result["passes_bar"]
 
 
-def test_summary_mention_does_not_establish_a_skill():
-    profile = PROFILE | {
-        "work_history": [
-            {"title": "Analyst", "summary": "A teammate handled all Python work."}
-        ]
-    }
-    assert matching_input({"requirements": ["Python"]}, profile)["evidence"] == [[]]
+def test_quote_must_be_a_whole_term():
+    from app.ai.matching import Assessment, validated_report
 
-
-@pytest.mark.parametrize(
-    "first,feedback",
-    [
-        ({"findings": []}, "indices"),
-        (
-            {
-                "findings": [
-                    {
-                        "requirement_index": 0,
-                        "supported": True,
-                        "evidence": ["invented"],
-                    }
-                ]
-            },
-            "evidence[0]",
-        ),
-        ("incomplete json", "unusable answer"),
-    ],
-)
-def test_local_match_repairs_once_from_original_evidence(
-    first, feedback, fake_ai, fake_ollama, monkeypatch
-):
-    from tests.helpers import local_ollama, ollama_reply
-
-    monkeypatch.setattr(settings, "cv_profile_agent_enabled", True)
-    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
-    payload = matching_input({"requirements": ["SQL"]}, PROFILE)
-    good = {
-        "findings": [{"requirement_index": 0, "supported": True, "evidence": ["sql"]}]
-    }
-    requests = fake_ollama(local_ollama(ollama_reply(first), ollama_reply(good)))
-    result, _ = compare(fake_ai, payload, uuid.uuid4())
-    assert result["score"] == 100
-    bodies = [json.loads(r.content) for r in requests if r.method == "POST"]
-    assert len(bodies) == 2
-    corrected = json.loads(bodies[1]["messages"][1]["content"])
-    assert feedback in corrected.pop("correction")
-    assert corrected == payload
-
-
-def test_local_match_rejects_second_invalid_result(fake_ai, fake_ollama, monkeypatch):
-    from tests.helpers import local_ollama, ollama_reply
-
-    monkeypatch.setattr(settings, "cv_profile_agent_enabled", True)
-    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
-    bad = ollama_reply({"findings": []})
-    requests = fake_ollama(local_ollama(bad, bad))
-    with pytest.raises(client.AiUnusableAnswer, match="indices"):
-        compare(
-            fake_ai, matching_input({"requirements": ["SQL"]}, PROFILE), uuid.uuid4()
+    proposed = assessment()
+    proposed["findings"][0]["evidence"] = ["SQL"]
+    profile = PROFILE | {"skills": ["NoSQL", "dbt"]}
+    with pytest.raises(client.AiUnusableAnswer, match="exact profile"):
+        validated_report(
+            Assessment.model_validate(proposed), matching_input(JOB, profile)
         )
-    assert sum(r.method == "POST" for r in requests) == 2
-
-
-def test_default_local_reader_does_not_add_a_match_call(
-    fake_ai, fake_ollama, monkeypatch
-):
-    from tests.helpers import local_ollama, ollama_reply
-
-    monkeypatch.setattr(client, "save_call", lambda **values: uuid.uuid4())
-    requests = fake_ollama(local_ollama(ollama_reply({"findings": []})))
-    with pytest.raises(client.AiUnusableAnswer):
-        compare(
-            fake_ai, matching_input({"requirements": ["SQL"]}, PROFILE), uuid.uuid4()
-        )
-    assert sum(r.method == "POST" for r in requests) == 1

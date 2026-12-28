@@ -8,9 +8,9 @@ from tempfile import NamedTemporaryFile
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.ai.matching import matching_input
 from app.database import make_database_url
 from app.models import Candidate, Job, Opening
+from evaluations.legacy_matching import matching_input
 
 PRIVATE = Path(__file__).with_name("private-feedback")
 
