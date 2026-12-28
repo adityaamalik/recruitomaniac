@@ -1,9 +1,9 @@
 """Company-private profile reads and retries for either intake path."""
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Body, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -11,6 +11,12 @@ from app.accounts import LoggedInUser
 from app.ai.candidate_profile import CandidateProfile
 from app.ai.cv_agent import CitedProfile
 from app.database import DbSession
+from app.match_feedback import (
+    RequirementReview,
+    ScoreReview,
+    reviewer_feedback,
+    save_feedback,
+)
 from app.match_worker import match_inputs
 from app.models import Candidate, CvLinkCheck
 from app.processing import processing_status
@@ -84,7 +90,25 @@ def read_match(
     candidate_id: uuid.UUID, user: LoggedInUser, db: DbSession, response: Response
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return match_report(db, company_candidate(candidate_id, user, db))
+    row = company_candidate(candidate_id, user, db)
+    report = match_report(db, row)
+    if row.match_call_id and not report["stale"]:
+        report["call_id"] = row.match_call_id
+        report["feedback"] = reviewer_feedback(db, row.match_call_id, user.id)
+    return report
+
+
+@router.put("/{candidate_id}/match/{call_id}/feedback", status_code=204)
+def review_match(
+    candidate_id: uuid.UUID,
+    call_id: uuid.UUID,
+    user: LoggedInUser,
+    db: DbSession,
+    review: Annotated[ScoreReview | RequirementReview, Body(discriminator="section")],
+):
+    row = company_candidate(candidate_id, user, db, lock=True)
+    save_feedback(db, row, call_id, user.id, review)
+    db.commit()
 
 
 @router.post("/{candidate_id}/match/retry")
