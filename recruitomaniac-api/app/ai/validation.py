@@ -10,13 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.budget import note_validation
 from app.ai.client import AiUnusableAnswer, ask_ai, load_prompt
+from app.ai.evidence import inventory, planning_view, terms
 from app.ai.matching import professional_sources
 from app.ai.runtime import processing_model
 from app.research_activity import ACTION_LIMIT, SEARCH_LIMIT
 from app.validation_web import ResearchTools
 
 ACTION = load_prompt("validation_action", 1)
-REPORT = load_prompt("validation_report", 1)
+REPORT = load_prompt("validation_report", 2)
 LIMIT = ACTION_LIMIT
 
 
@@ -37,6 +38,8 @@ class Finding(BaseModel):
     claim: str = Field(min_length=1)
     status: Literal[
         "supported",
+        "self_published",
+        "not_publicly_verifiable",
         "partially_supported",
         "insufficient_evidence",
         "conflicting_evidence",
@@ -86,28 +89,39 @@ def checked_citations(finding, observations, name):
                 "The source reference did not match a page the agent read."
             )
         source = observations[ref.observation]
-        for excerpt in (ref.quote, ref.identity_quote):
-            if not normalize(excerpt) or normalize(excerpt) not in source.get(
-                "text", ""
-            ):
-                raise AiUnusableAnswer(
-                    "The evidence and attribution quotes could not both be found on the cited page."
-                )
-        # A matching name is necessary for attribution, but the model must
-        # still establish a work connection and the recruiter reviews it.
-        if not name or not words(name) or not words(name) <= words(ref.identity_quote):
+        quote = source.get("passages", {}).get(ref.quote, normalize(ref.quote))
+        text = source.get("text", "")
+        if not quote or quote not in text:
+            raise AiUnusableAnswer("The quotation was not found on the cited page.")
+        attribution = source.get("attribution")
+        identity = normalize(ref.identity_quote)
+        if attribution:
+            identity = attribution["name"]
+        elif not identity or identity not in text:
+            raise AiUnusableAnswer(
+                "The identity quote was not found on the cited page."
+            )
+        if not name or not words(name) or not words(name) <= words(identity):
             raise AiUnusableAnswer(
                 "Full name attribution could not be established from the quoted text."
             )
         citations.append(
             {
                 "url": source["url"],
-                "quote": ref.quote,
-                "identity_quote": ref.identity_quote,
+                "quote": quote,
+                "identity_quote": identity,
+                "identity_url": attribution["url"] if attribution else source["url"],
+                "linked": bool(attribution),
             }
         )
     if (
-        finding.status in ("supported", "partially_supported", "conflicting_evidence")
+        finding.status
+        in (
+            "supported",
+            "self_published",
+            "partially_supported",
+            "conflicting_evidence",
+        )
         and not citations
     ):
         raise AiUnusableAnswer("No supporting source was cited.")
@@ -137,7 +151,13 @@ def check_draft(report, observations, cv, name):
                 "question": "",
             }
         else:
-            verified[claim] = finding.model_dump() | {"citations": citations}
+            result = finding.model_dump() | {"citations": citations}
+            if finding.status == "supported" and all(
+                c["linked"] or c["url"].startswith("https://github.com/")
+                for c in citations
+            ):
+                result["status"] = "self_published"
+            verified[claim] = result
     if not verified and not corrections:
         corrections.append(
             "Return professional claims from the CV, not the name alone."
@@ -173,11 +193,16 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             step=prompt.name,
         )
 
+    keywords = terms(
+        " ".join(text for _, text in professional_sources(inputs["profile"]))
+    )
+    tools.keywords = keywords
+
     def decide(state):
         progress("planning")
         data = {
             "cv_targets": tools.initial,
-            "observations": state["observations"],
+            "observations": planning_view(state["observations"], keywords),
             "remaining": LIMIT - len(state["observations"]),
             "searches_remaining": max(0, SEARCH_LIMIT - tools.activity.searches),
         }
@@ -215,12 +240,21 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
             "input": value,
             **result,
         }
+        if "text" in observation:
+            observation["from_cv"] = value in tools.initial and observation[
+                "url"
+            ].rstrip("/") == tools.initial[value].rstrip("/")
         tools.activity.record(observation, tools.urls)
         return {"observations": [*history, observation]}
 
     def summarize(state):
         progress("reporting")
-        data = {"observations": state["observations"]}
+        data = {
+            "sources": inventory(
+                state["observations"], inputs["profile"].get("name"), keywords
+            ),
+            "unavailable": [o["error"] for o in state["observations"] if "error" in o],
+        }
         verified, uncertain = {}, {}
         received_draft = False
         for attempt in range(2):
