@@ -1,6 +1,7 @@
 """Model-directed research with a fixed action budget and server-owned citations."""
 
 import json
+import re
 from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -8,6 +9,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.client import AiUnusableAnswer, ask_ai, load_prompt
+from app.ai.matching import professional_sources
 from app.ai.runtime import processing_model
 from app.validation_web import ResearchTools
 
@@ -58,10 +60,28 @@ def normalize(value):
     return " ".join(value.split())
 
 
-def grounded(report, observations, cv):
+def words(text):
+    return set(re.findall(r"\w+", text.casefold()))
+
+
+def professional_query(query, profile):
+    # A hostile page must not be able to relay arbitrary text to a search service.
+    terms = words(query)
+    name = words(profile.get("name") or "")
+    work = words(" ".join(text for _, text in professional_sources(profile)))
+    descriptors = words(
+        "publication publisher portfolio author profile work research projects github linkedin certification"
+    )
+    return bool(terms & (work - name)) and terms <= (work | name | descriptors)
+
+
+def grounded(report, observations, cv, name):
     # Don't publish a model-generated URL or attach a quote to a different page.
     results = []
     for finding in report.findings:
+        # Attribution is context for professional work, never a separate finding.
+        if name and words(finding.claim) == words(name):
+            continue
         if normalize(finding.claim) not in normalize(cv):
             raise AiUnusableAnswer("Copy each claim exactly from the CV.")
         citations = []
@@ -76,6 +96,16 @@ def grounded(report, observations, cv):
                     raise AiUnusableAnswer(
                         "Cite exact evidence and identity quotes from the same page text."
                     )
+            # A matching name is necessary for attribution, but the model must
+            # still establish a work connection and the recruiter reviews it.
+            if (
+                not name
+                or not words(name)
+                or not words(name) <= words(ref.identity_quote)
+            ):
+                raise AiUnusableAnswer(
+                    "Use an identity quote containing the candidate's name or mark insufficient_evidence with no citations."
+                )
             citations.append(
                 {
                     "url": source["url"],
@@ -92,6 +122,8 @@ def grounded(report, observations, cv):
                 "Unsupported claims require insufficient_evidence and no citations."
             )
         results.append(finding.model_dump() | {"citations": citations})
+    if not results:
+        raise AiUnusableAnswer("Investigate professional work, not the name alone.")
     return {"summary": report.summary, "findings": results}
 
 
@@ -131,7 +163,12 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
         if any((obs["tool"], obs["input"]) == (action.tool, value) for obs in history):
             result = {"error": "Already tried. Finish or use another source."}
         elif action.tool == "search":
-            result = tools.search(value)
+            if professional_query(value, inputs["profile"]):
+                result = tools.search(value)
+            else:
+                result = {
+                    "error": "Use the name and professional terms from the candidate profile only."
+                }
         else:
             result = tools.visit(action.tool, value)
         observation = {
@@ -148,7 +185,14 @@ def investigate(clients, company_id, inputs, tools: ResearchTools, progress):
         for attempt in range(2):
             try:
                 draft = ask(REPORT, Report, data)
-                return {"report": grounded(draft, state["observations"], inputs["cv"])}
+                return {
+                    "report": grounded(
+                        draft,
+                        state["observations"],
+                        inputs["cv"],
+                        inputs["profile"].get("name"),
+                    )
+                }
             except AiUnusableAnswer as error:
                 if attempt:
                     raise

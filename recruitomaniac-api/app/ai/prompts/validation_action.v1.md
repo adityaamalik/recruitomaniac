@@ -5,7 +5,7 @@ Develop your own strategy for this profession. Choose ONE next action. Prefer di
 - read: read page text from an existing numbered target.
 - browse: inspect a target in a read-only browser and discover further links.
 - check: check availability of a discovered link without reading content.
-- search: discover new professional sources. Use a short query from a distinctive professional work title or public credential and optionally the candidate's name. Never use private details, URLs, email or phone numbers. A search result is not evidence until you read it.
+- search: discover new professional sources. Use only words from the structured professional profile, including a distinctive professional work title or public credential and optionally the candidate's name. Never use private details, URLs, email or phone numbers. A search result is not evidence until you read it.
 - finish: stop when enough evidence is available, no useful leads remain or the budget runs out. Do not repeat actions or try to bypass access restrictions.
 
 Use target for the numeric target ID (0 when unused). Use query only for search, otherwise an empty string. Return only the action JSON. No analysis.

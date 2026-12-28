@@ -35,7 +35,7 @@ def report(**changes):
 )
 def test_unverified_citations_are_rejected(changes):
     with pytest.raises(agent.AiUnusableAnswer):
-        agent.grounded(report(**changes), [PAGE], CV)
+        agent.grounded(report(**changes), [PAGE], CV, "Mira Quill")
 
 
 def run(monkeypatch, answers):
@@ -46,7 +46,13 @@ def run(monkeypatch, answers):
     monkeypatch.setattr(
         agent, "ask_ai", Mock(side_effect=[SimpleNamespace(output=a) for a in answers])
     )
-    result = agent.investigate(None, None, {"cv": CV}, web, events.append)
+    result = agent.investigate(
+        None,
+        None,
+        {"cv": CV, "profile": {"name": "Mira Quill", "projects": ["Moon Orchard"]}},
+        web,
+        events.append,
+    )
     return result, events, web
 
 
@@ -84,3 +90,27 @@ def test_repeated_actions_do_not_repeat_requests_or_exceed_the_budget(monkeypatc
 def test_reject_twice_instead_of_publishing_invented_evidence(monkeypatch):
     with pytest.raises(agent.AiUnusableAnswer):
         run(monkeypatch, [action("finish"), report(), report()])
+
+
+def test_exact_quote_from_another_author_is_not_attributed_to_candidate():
+    with pytest.raises(agent.AiUnusableAnswer):
+        agent.grounded(report(), [PAGE], CV, "Ava Quill")
+
+
+def test_search_can_only_send_profile_based_professional_terms():
+    profile = {
+        "name": "Mira Quill",
+        "projects": ["Moon Orchard"],
+        "location": "Dresden",
+    }
+    assert agent.professional_query("Mira Quill Moon Orchard publisher", profile)
+    assert not agent.professional_query("Mira Quill", profile)
+    assert not agent.professional_query("Mira Quill Moon Orchard Dresden", profile)
+    assert not agent.professional_query("Moon Orchard page-injected words", profile)
+
+
+def test_name_is_only_used_for_attribution():
+    draft = report()
+    draft.findings.append(agent.Finding(**(FINDING | {"claim": "Mira Quill"})))
+    result = agent.grounded(draft, [PAGE], CV, "Mira Quill")
+    assert [item["claim"] for item in result["findings"]] == [CV]
